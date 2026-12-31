@@ -592,6 +592,9 @@ impl Manager {
             Call::ListTargets(_) => {
                 let mut targets = self.device_targets(TARGETS_HERE);
                 targets["other_devices"] = self.other_devices();
+                if let Some(preferred) = self.preferred(None) {
+                    targets["preferred"] = preferred;
+                }
                 Ok(targets.to_string())
             }
             Call::ListAgents(list) => Ok(self.list(self.agent_caller(lead), None, &list)),

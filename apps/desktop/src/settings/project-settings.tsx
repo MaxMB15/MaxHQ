@@ -49,6 +49,7 @@ import {
 	shownDraft,
 } from "./project";
 import { PROJECT_COMMAND_TERMS, ProjectCommands } from "./project-commands";
+import { PROJECT_PRIORITY_TERMS, ProjectPriorityList } from "./project-priority-list";
 import { PROJECT_WORKTREE_TERMS, ProjectWorktrees } from "./project-worktrees";
 import { ProjectSavedFiles } from "./saved-files";
 import type { ProjectTab } from "./store";
@@ -503,6 +504,7 @@ export const PROJECT_TERMS: readonly string[] = [
 	"Commit author",
 	"Allowed commands",
 	"Hooks, CI and task files",
+	...PROJECT_PRIORITY_TERMS,
 	...PROJECT_COMMAND_TERMS,
 	...PROJECT_WORKTREE_TERMS,
 ];
@@ -555,6 +557,9 @@ export const ProjectSettingsPage = ({
 						<OnDevice key={device} project={project} device={device} />
 					))
 				)}
+				{[...new Set([...devices, ...folders])].map((device) => (
+					<ProjectPriorityList key={device} project={project} device={device} />
+				))}
 				{folders.map((device) => (
 					<ProjectWorktrees key={device} project={project} device={device} />
 				))}

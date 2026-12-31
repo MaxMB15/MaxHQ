@@ -467,6 +467,7 @@ mod tests {
             attachment_days: 90,
             reset_notes: Vec::new(),
             fetch_worktrees: true,
+            routing: Default::default(),
             notify: Default::default(),
         }
     }

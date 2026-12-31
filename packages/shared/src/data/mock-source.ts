@@ -922,7 +922,9 @@ export const mockSource = (options: MockOptions = {}): MockSource => {
 	const changeProject = (
 		device: DeviceId,
 		project: ProjectId,
-		change: Partial<Pick<ProjectSettings, "worktrees" | "save_large" | "commands" | "notify">>
+		change: Partial<
+			Pick<ProjectSettings, "worktrees" | "save_large" | "commands" | "notify" | "routing">
+		>
 	): ActionResult => {
 		const kept = base.find(
 			(e) => e.entity === "project_settings" && e.device === device && e.project === project
@@ -2294,6 +2296,11 @@ export const mockSource = (options: MockOptions = {}): MockSource => {
 			if (!has("device", device)) return missing(`device ${device}`);
 			if (!has("project", project)) return missing(`project ${project}`);
 			return changeProject(device, project, { notify: level });
+		},
+		setProjectRouting: async (device, project, steps) => {
+			if (!has("device", device)) return missing(`device ${device}`);
+			if (!has("project", project)) return missing(`project ${project}`);
+			return changeProject(device, project, { routing: steps === null ? null : [...steps] });
 		},
 		readSavedFiles: async (device) =>
 			has("device", device)

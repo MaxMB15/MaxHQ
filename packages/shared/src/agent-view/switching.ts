@@ -118,7 +118,7 @@ export const queuedModel = (agent: Agent): QueuedModel | null => {
 
 /** Something you can do about a queued switch. */
 export type SwitchAction = {
-	readonly id: "go_on" | "now" | "cancel";
+	readonly id: "go_on" | "now" | "cancel" | "stay" | "follow" | "go";
 	readonly label: string;
 	readonly detail: string;
 	readonly ask: SwitchAsk;

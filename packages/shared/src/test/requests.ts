@@ -353,6 +353,16 @@ export const ACTIONS: Case[] = [
 		},
 	],
 	[
+		"setProjectRouting",
+		(s) => s.setProjectRouting("dev-1", "project-1", [{ account: "acct-1", model: "opus" }]),
+		{
+			kind: "set_project_routing",
+			device: "dev-1",
+			project: "project-1",
+			steps: [{ account: "acct-1", model: "opus" }],
+		},
+	],
+	[
 		"readSavedFiles",
 		(s) => s.readSavedFiles("dev-1"),
 		{ kind: "read_saved_files", device: "dev-1" },

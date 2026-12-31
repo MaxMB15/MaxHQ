@@ -878,6 +878,8 @@ impl Connection {
                     | ClientMessage::SetProjectSaving { .. }
                     // Its buttons run as you.
                     | ClientMessage::SetProjectCommands { .. }
+                    // It says which of your subscriptions its agents spend.
+                    | ClientMessage::SetProjectRouting { .. }
                     | ClientMessage::DeleteSavedFiles { .. }
                     | ClientMessage::CreateWorkspace { .. }
                     | ClientMessage::DeleteWorkspace { .. }
@@ -1987,6 +1989,16 @@ impl Connection {
                 self.answer_when(key, tokio::spawn(set));
                 Ok(())
             }
+            ClientMessage::SetProjectRouting {
+                key,
+                device,
+                project,
+                steps,
+            } => {
+                let set = workspace::set_project_routing(device, project, steps);
+                self.answer_when(key, tokio::spawn(set));
+                Ok(())
+            }
             ClientMessage::StoreClaudeToken {
                 key,
                 origin,
@@ -2605,6 +2617,7 @@ pub(crate) mod tests {
             mcp: None,
             notify: None,
             takes_messages: false,
+            route: None,
         })
     }
 
@@ -4900,6 +4913,13 @@ pub(crate) mod tests {
                 device: DeviceId::derive("d"),
                 project: maxhq_protocol::ids::ProjectId::derive("p"),
                 commands: Vec::new(),
+            },
+            // Which of your subscriptions agents spend is yours to say.
+            ClientMessage::SetProjectRouting {
+                key: key("project-routing"),
+                device: DeviceId::derive("d"),
+                project: maxhq_protocol::ids::ProjectId::derive("p"),
+                steps: None,
             },
             ClientMessage::DeleteSavedFiles {
                 key: key("delete-saved-files"),

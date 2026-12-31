@@ -221,6 +221,7 @@ mod tests {
             mcp: None,
             notify: None,
             takes_messages: false,
+            route: None,
         }
     }
 

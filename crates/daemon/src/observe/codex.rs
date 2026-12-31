@@ -432,6 +432,7 @@ impl Watcher {
             mcp: None,
             notify: None,
             takes_messages: false,
+            route: None,
         })
     }
 
@@ -761,6 +762,7 @@ mod tests {
             mcp: None,
             notify: None,
             takes_messages: false,
+            route: None,
         };
         hub.apply([Change::Upsert {
             value: Entity::Agent(other.clone()),

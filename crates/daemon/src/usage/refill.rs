@@ -10,15 +10,13 @@
 
 use std::collections::HashMap;
 
+use maxhq_core::routing::USED_UP;
 use maxhq_protocol::ids::AccountId;
 use maxhq_protocol::model::{Account, UsageWindow, Vendor};
 use maxhq_protocol::state::{Change, Entity};
 use tokio::sync::broadcast::error::RecvError;
 
 use crate::hub::Hub;
-
-/// A limit at or above this percentage is used up, as the apps show it.
-const USED_UP: f64 = 99.0;
 
 /// How many percentage points lower a limit reads at least once it's
 /// refilled. It also reads under half of what it did. Two readings of one

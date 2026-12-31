@@ -29,6 +29,7 @@ use super::holders::HoldWriter;
 use super::reads::Source;
 use super::recovery::{Restarts, Resumes};
 use super::rewind::Rewinds;
+use super::routing::Route;
 use super::vendors::one_process_per_agent;
 use crate::agents::AgentKey;
 use crate::drive::{acp, Action, ChildExit, Driver, Launch, Login, ServerLogin};
@@ -191,6 +192,9 @@ pub struct Held {
     /// to end. The messages you send it wait behind it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub switch: Option<super::queued_switch::Switch>,
+    /// How it stands on its priority list.
+    #[serde(default, skip_serializing_if = "Route::is_default")]
+    pub route: Route,
 }
 
 /// A task's run that waits to start the agent's fresh session.
@@ -284,6 +288,7 @@ impl Held {
             rewinds: Rewinds::default(),
             arrived: None,
             switch: None,
+            route: info.route,
         }
     }
 
@@ -687,6 +692,8 @@ pub struct StartInfo {
     pub asked_title: Option<String>,
     /// Who started it with the agent tools, if one did.
     pub origin: Option<AgentOrigin>,
+    /// How its priority list has it start.
+    pub route: Route,
 }
 
 /// An action the manager sent on its own, with what to do once it ends.

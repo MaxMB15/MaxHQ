@@ -20,6 +20,7 @@ import {
 	Cloud,
 	Cpu,
 	Hexagon,
+	ListOrdered,
 	type LucideIcon,
 	MousePointer2,
 	Settings2,
@@ -38,6 +39,7 @@ import {
 	runningMode,
 } from "@maxhq/shared/agent-view/controls";
 import { filterModels, showsModelSearch } from "@maxhq/shared/agent-view/model-search";
+import type { RouteLook } from "@maxhq/shared/agent-view/route";
 import type { QueuedModel, SwitchAction, SwitchLook } from "@maxhq/shared/agent-view/switching";
 import type {
 	Account,
@@ -294,6 +296,40 @@ export const SwitchItems = ({
 	</>
 );
 
+/** Where the agent stands on its priority list, and what you can do about it. */
+const RouteGroup = ({
+	route,
+	onAsk,
+	onList,
+}: {
+	route: RouteLook | null;
+	onAsk: (ask: SwitchAsk) => void;
+	onList: (() => void) | undefined;
+}) => {
+	useI18n();
+	return (
+		<Menu.Group>
+			{route && <Menu.GroupLabel className={GROUP_LABEL}>{route.title}</Menu.GroupLabel>}
+			{route?.note && (
+				<p className="max-w-[300px] px-2 pb-1 text-[12px] leading-normal text-secondary-foreground">
+					{route.note}
+				</p>
+			)}
+			{route && <SwitchItems actions={route.actions} onAsk={onAsk} />}
+			{onList && (
+				<Menu.Item className={MENU_ITEM} onClick={onList}>
+					<ListOrdered
+						aria-hidden
+						className="size-3 text-muted-foreground"
+						strokeWidth={2.4}
+					/>
+					<span className="flex-1 text-[12.5px]">{translate("Priority list…")}</span>
+				</Menu.Item>
+			)}
+		</Menu.Group>
+	);
+};
+
 /** What a model picked for later says beside it, such as "After this turn". */
 const QueuedTag = ({ queued, model }: { queued: QueuedModel | null; model: string }) =>
 	queued?.model === model ? (
@@ -384,6 +420,8 @@ const SetupItem = ({ onSetup, apart }: { onSetup: () => void; apart: boolean }) 
  * the models whose name or ID has each word typed, as `filterModels` says,
  * and leaves out a group with none. `queued` marks the model picked for
  * later, and `switching` lists what you can do about it over the models.
+ * `route` says there where the agent stands on its priority list, and
+ * `onList` opens that list.
  * `foot` ends the menu, such as with what the agent's CLI needs, and `mark`
  * puts a dot on the chip while there's something in it to know, which its
  * tooltip says.
@@ -399,11 +437,13 @@ export const ModelPicker = ({
 	local,
 	queued = null,
 	switching = null,
+	route = null,
 	foot,
 	mark = null,
 	opens,
 	onPick,
 	onSwitch,
+	onList,
 }: {
 	kind: AgentKind;
 	model: string | null;
@@ -415,11 +455,14 @@ export const ModelPicker = ({
 	local?: LocalMenu;
 	queued?: QueuedModel | null;
 	switching?: SwitchLook | null;
+	route?: RouteLook | null;
 	foot?: ReactNode;
 	mark?: string | null;
 	opens?: PickerOpen;
 	onPick?: (model: string, account?: AccountId) => void;
 	onSwitch?: (ask: SwitchAsk) => void;
+	/** Opens the agent's priority list, or left out where it can't have one. */
+	onList?: () => void;
 }) => {
 	useI18n();
 	const [query, setQuery] = useState("");
@@ -535,6 +578,12 @@ export const ModelPicker = ({
 						<Menu.GroupLabel className={GROUP_LABEL}>{switching.text}</Menu.GroupLabel>
 						<SwitchItems actions={switching.actions} onAsk={onSwitch} />
 					</Menu.Group>
+					{!none && <Menu.Separator className="mx-1 my-[5px] h-px bg-border" />}
+				</>
+			)}
+			{onSwitch && query === "" && (route || onList) && (
+				<>
+					<RouteGroup route={route} onAsk={onSwitch} onList={onList} />
 					{!none && <Menu.Separator className="mx-1 my-[5px] h-px bg-border" />}
 				</>
 			)}

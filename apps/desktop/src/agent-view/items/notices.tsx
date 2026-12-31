@@ -13,6 +13,7 @@ import {
 	CircleStop,
 	History,
 	Info,
+	ListOrdered,
 	RotateCcw,
 	Shrink,
 	Split,
@@ -36,6 +37,7 @@ import {
 	newSessionLine,
 } from "@maxhq/shared/agent-view/format";
 import { useRow } from "@maxhq/shared/agent-view/context";
+import { routedLine } from "@maxhq/shared/agent-view/route";
 import {
 	finishRewind,
 	REWIND_WORDS,
@@ -236,6 +238,20 @@ export const HandoffRow = ({ item }: { item: ItemOf<"handoff"> }) => {
 				<HandoffEnd kind={kinds.to} model={item.to_model} />
 			</span>
 		</Divider>
+	);
+};
+
+/** Where the agent moved along its priority list, and why. */
+export const RoutedRow = ({ item }: { item: ItemOf<"routed"> }) => {
+	useI18n();
+	const line = useView((s) => routedLine(item, s.view));
+	return (
+		<div className="flex items-start justify-center gap-[7px] text-[12px] leading-[1.55] text-muted-foreground">
+			<ListOrdered size={13} strokeWidth={1.9} aria-hidden className="mt-[3px] shrink-0" />
+			<p data-find="plain" className="min-w-0 max-w-[560px] break-words select-text">
+				{line}
+			</p>
+		</div>
 	);
 };
 

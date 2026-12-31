@@ -35,6 +35,7 @@ import {
 	ErrorRow,
 	ForkRow,
 	HandoffRow,
+	RoutedRow,
 	InterruptedRow,
 	NewSessionRow,
 	NoticeRow,
@@ -139,6 +140,8 @@ const Body = ({ item }: { item: TimelineItem }): ReactElement => {
 			return <NoticeRow item={item} />;
 		case "handoff":
 			return <HandoffRow item={item} />;
+		case "routed":
+			return <RoutedRow item={item} />;
 		case "new_session":
 			return <NewSessionRow />;
 		case "fork":

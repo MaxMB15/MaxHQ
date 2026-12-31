@@ -12,6 +12,7 @@ import { useI18n } from "@maxhq/shared/i18n";
 import { useState } from "react";
 
 import { CompactAtHost } from "@/agent-limits/custom-compact";
+import { AgentListHost } from "@/settings/agent-priority-list";
 import { Announcer } from "@/app/announcer";
 import { ServicesProvider, useUi, useView } from "@/app/services";
 import { StatusBar } from "@/app/status-bar";
@@ -108,6 +109,7 @@ export const Shell = () => {
 			<GoToFileHost />
 			<SwitcherHost />
 			<CompactAtHost />
+			<AgentListHost />
 			<SpeechModelDialog />
 			<NoMicrophoneDialog />
 			<RestartListHost />

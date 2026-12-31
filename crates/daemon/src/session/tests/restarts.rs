@@ -1584,6 +1584,7 @@ async fn resume_off_leaves_agents_paused_after_a_restart() {
         workflow_env_allowed: None,
         worktrees: Default::default(),
         save_large: false,
+        routing: None,
         commands: Vec::new(),
         notify: None,
     }));

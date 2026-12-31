@@ -5,6 +5,7 @@
 // comes from its own file, so the app carries only these and not the whole
 // set.
 
+export { default as ListOrdered } from "lucide-react-native/icons/list-ordered";
 export { default as Activity } from "lucide-react-native/icons/activity";
 export { default as AppWindow } from "lucide-react-native/icons/app-window";
 export { default as ArrowRightLeft } from "lucide-react-native/icons/arrow-right-left";

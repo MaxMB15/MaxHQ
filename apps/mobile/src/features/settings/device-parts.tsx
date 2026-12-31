@@ -35,6 +35,7 @@ export type Part =
 	| "worktrees"
 	| "inbox"
 	| "limits"
+	| "routing"
 	| "resetNotice"
 	| "unmarked"
 	| "placement"

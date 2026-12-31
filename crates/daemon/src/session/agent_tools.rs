@@ -1364,7 +1364,7 @@ impl Manager {
             }
         }
         let started = self.agent_tools.started.get(&permission.id).copied();
-        json!({
+        let mut targets = json!({
             "devices": devices,
             "vendors": permission.vendors,
             "accounts": accounts,
@@ -1383,8 +1383,14 @@ impl Manager {
                 "Other devices' accounts and workspaces show once you call \
                  list_targets with that `device`."
             },
-        })
-        .to_string()
+        });
+        let home = (caller.agent)
+            .and_then(|lead| self.held.get(&lead))
+            .map(|held| held.agent.workspace);
+        if let Some(preferred) = self.preferred(home) {
+            targets["preferred"] = preferred;
+        }
+        targets.to_string()
     }
 
     /// A page of the agents on this device, newest activity first, but

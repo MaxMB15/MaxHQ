@@ -107,6 +107,7 @@ mod renames;
 mod restarts;
 mod rewind;
 mod rewind_files;
+mod routing;
 mod running;
 mod saves;
 mod status_tools;
@@ -907,6 +908,7 @@ impl Harness {
             mcp: None,
             notify: None,
             takes_messages: false,
+            route: None,
         }
     }
 
@@ -1082,6 +1084,7 @@ impl Harness {
             mcp: None,
             notify: None,
             takes_messages: false,
+            route: None,
         };
         self.hub.apply([Change::Upsert {
             value: Entity::Agent(agent),
@@ -2541,6 +2544,7 @@ async fn device_settings_are_stored_and_published() {
         attachment_days: 90,
         reset_notes: Vec::new(),
         fetch_worktrees: true,
+        routing: Default::default(),
         notify: Default::default(),
     };
     let outcome = h

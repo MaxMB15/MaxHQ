@@ -21,6 +21,7 @@ use maxhq_protocol::model::{
 };
 use maxhq_protocol::notify::NotifyLevel;
 use maxhq_protocol::project_commands::{self, ProjectCommand};
+use maxhq_protocol::routing::{checked_steps, RouteStep};
 use maxhq_protocol::state::{Change, Entity, EntityKey};
 use maxhq_protocol::time::Timestamp;
 use maxhq_protocol::worktrees::ProjectWorktrees;
@@ -302,6 +303,7 @@ impl Manager {
             workflow_env_allowed: None,
             worktrees: Default::default(),
             save_large: false,
+            routing: None,
             commands: Vec::new(),
             notify: None,
         }
@@ -333,6 +335,7 @@ impl Manager {
                 .map(|stored| stored.commands.clone())
                 .unwrap_or_default();
             settings.notify = stored.and_then(|stored| stored.notify);
+            settings.routing = stored.and_then(|stored| stored.routing.clone());
             if let Err(error) = self.inner.config.db.put_project_settings(&settings) {
                 return refused(format!("maxd couldn't save the settings: {error}"));
             }
@@ -411,6 +414,18 @@ impl Manager {
         level: Option<NotifyLevel>,
     ) -> ActionOutcome {
         self.change_one(device, project, |settings| settings.notify = level)
+    }
+
+    /// Answers `SetProjectRouting`: saves and shows the priority list the
+    /// project's agents go by.
+    pub fn set_project_routing(
+        &self,
+        device: DeviceId,
+        project: ProjectId,
+        steps: Option<Vec<RouteStep>>,
+    ) -> ActionOutcome {
+        let steps = steps.map(checked_steps);
+        self.change_one(device, project, |settings| settings.routing = steps)
     }
 
     /// Changes one of a project's settings on this device, then saves and

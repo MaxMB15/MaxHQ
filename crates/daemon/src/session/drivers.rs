@@ -57,6 +57,7 @@ impl Manager {
             self.wait_for(lead, Later::Dispatch(target, Box::new(action)));
             return;
         }
+        self.route_before(lead, &action);
         let Some(action) = self.behind_switch(lead, action) else {
             return;
         };
@@ -820,6 +821,7 @@ impl Manager {
         }
         self.forget_task_cards(lead);
         self.switches.forget(lead);
+        self.routes.forget(lead);
         self.forget_mcp(lead);
         self.dirty.remove(&lead);
         self.forget_restricted(lead);
@@ -893,6 +895,7 @@ impl Manager {
                         }
                         held.resuming = false;
                         self.save(lead);
+                        self.route_fault(lead);
                         self.publish(lead);
                     }
                     self.fresh_due(lead);
@@ -978,6 +981,7 @@ impl Manager {
         }
         self.save(lead);
         self.publish(lead);
+        self.show_route(lead);
         if stopped {
             self.settled_worktree(lead);
         }

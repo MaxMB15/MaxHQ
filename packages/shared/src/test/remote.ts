@@ -57,6 +57,7 @@ type RemoteCalls = Pick<
 	| "setProjectCommands"
 	| "findProjectCommands"
 	| "setProjectNotify"
+	| "setProjectRouting"
 	| "readSavedFiles"
 	| "deleteSavedFiles"
 	| "setProjectHidden"
@@ -214,6 +215,7 @@ export const remoteCalls = (): RemoteCalls => ({
 	setProjectCommands: done,
 	findProjectCommands: done,
 	setProjectNotify: done,
+	setProjectRouting: done,
 	readSavedFiles: done,
 	deleteSavedFiles: done,
 	setProjectHidden: done,

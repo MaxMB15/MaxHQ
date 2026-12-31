@@ -1080,6 +1080,7 @@ impl Manager {
             self.idle_ends.remove(&lead);
             self.notice(lead, &reason);
             self.save(lead);
+            self.route_fault(lead);
             self.publish(lead);
             return;
         };
@@ -1224,6 +1225,7 @@ impl Manager {
                 held.fault = Some(reason.clone());
                 held.resuming = false;
                 self.save(lead);
+                self.route_fault(lead);
                 self.publish(lead);
             }
         }
@@ -1523,6 +1525,7 @@ impl Manager {
             held.resuming = false;
         }
         self.save(lead);
+        self.route_fault(lead);
         self.publish(lead);
     }
 
@@ -1862,6 +1865,7 @@ impl Manager {
         self.restore_env_cards();
         self.restore_task_cards();
         self.restore_switches();
+        self.restore_routes();
         // Each timeline is read off the loop, a few at a time, so a long
         // one doesn't sit in memory beside every other. Holders wait for
         // their agents' timelines, so a CLI that died while `maxd` was down

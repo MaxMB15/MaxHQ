@@ -987,6 +987,7 @@ impl CodexServer {
             },
             notify: None,
             takes_messages: thread.reachable(),
+            route: None,
         })
     }
 

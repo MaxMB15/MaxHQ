@@ -78,6 +78,9 @@ impl Seq {
 /// Anything the state holds.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Type, JsonSchema)]
 #[serde(tag = "entity", rename_all = "snake_case")]
+// Agents are the largest, and most of what changes, so boxing them would
+// add an allocation to the common case to shrink the rare ones.
+#[allow(clippy::large_enum_variant)]
 pub enum Entity {
     /// A device, as its `maxd` describes it.
     Device(Device),
@@ -1339,6 +1342,7 @@ mod tests {
             attachment_days: 90,
             reset_notes: Vec::new(),
             fetch_worktrees: true,
+            routing: Default::default(),
             notify: Default::default(),
         });
         assert_eq!(settings.key(), EntityKey::DeviceSettings(id));
@@ -1740,6 +1744,7 @@ mod tests {
                     workflow_env_allowed: None,
                     worktrees: Default::default(),
                     save_large: false,
+                    routing: None,
                     commands: Vec::new(),
                     notify: None,
                 }),

@@ -336,6 +336,7 @@ fn agent_on(account: AccountId, activity: Activity) -> Entity {
         mcp: None,
         notify: None,
         takes_messages: false,
+        route: None,
     })
 }
 

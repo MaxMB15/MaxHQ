@@ -363,6 +363,7 @@ fn undone(change: &InboxChange, title: &str) -> String {
         InboxChange::FullSpeed { on: false } => format!("run {title} at low priority"),
         InboxChange::CompactAt { .. } => format!("change when {title} compacts"),
         InboxChange::Notify { .. } => format!("change the notifications of {title}"),
+        InboxChange::Routing { .. } => format!("change the priority list of {title}"),
         InboxChange::Restore { .. } => format!("undo the change to {title}"),
     }
 }
@@ -521,6 +522,7 @@ pub(crate) mod tests {
             mcp: None,
             notify: None,
             takes_messages: false,
+            route: None,
         }
     }
 

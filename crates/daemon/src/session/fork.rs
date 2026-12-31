@@ -157,6 +157,7 @@ impl Manager {
             title: new_title.clone(),
             asked_title: Some(new_title),
             origin: None,
+            route: from.route.of_fork(),
         };
         // One whose sub-agents work on after its turn ended isn't: it waits
         // on them.

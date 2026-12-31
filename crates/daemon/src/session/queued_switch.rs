@@ -17,6 +17,7 @@ use std::collections::HashMap;
 use maxhq_protocol::ids::{AccountId, AgentId, IdempotencyKey, SessionId};
 use maxhq_protocol::message::{ActionOutcome, SendMode};
 use maxhq_protocol::model::{Activity, ModelChoice};
+use maxhq_protocol::routing::RouteStep;
 use maxhq_protocol::state::{Entity, EntityKey};
 use maxhq_protocol::switching::{QueuedSwitch, SwitchAsk, SwitchChange, SwitchStage};
 use maxhq_protocol::timeline::{ItemId, TimelineEvent, TimelineItem};
@@ -27,6 +28,7 @@ use uuid::Uuid;
 use super::held::{internal_key, is_busy, After, Internal, Target, Written};
 use super::recovery::switched_message;
 use super::requests::{Ask, MOVING, OUTSIDE};
+use super::routing::{Line, Routed};
 use super::vendors::{takes_effort, takes_model_mid_turn};
 use super::{is_queued, refused, Manager};
 use crate::drive::{Action, ActionKey, Message};
@@ -57,6 +59,9 @@ pub struct Switch {
     go_on: Option<String>,
     /// Why it failed, until you do something about it.
     failed: Option<String>,
+    /// Set when the agent's priority list asked for it rather than you.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    route: Option<Routed>,
 }
 
 /// A model picked for later.
@@ -169,7 +174,66 @@ impl Manager {
                 Ok(lead) => self.switch_now(lead, go_on),
                 Err(outcome) => *outcome,
             },
+            SwitchAsk::Stay => match self.switches_of(agent) {
+                Ok(lead) => self.route_stay(lead),
+                Err(outcome) => *outcome,
+            },
+            SwitchAsk::Follow { now } => match self.switches_of(agent) {
+                Ok(lead) => self.route_follow(lead, now),
+                Err(outcome) => *outcome,
+            },
         }
+    }
+
+    /// Queues an agent's move to `step` of its priority list, at `effort`.
+    /// It's made as a switch of yours is, and `go_on` tells the agent to
+    /// carry on afterwards.
+    pub(super) fn queue_route(
+        &mut self,
+        lead: AgentId,
+        step: &RouteStep,
+        effort: Option<String>,
+        routed: Routed,
+        go_on: Option<String>,
+    ) {
+        let Some(held) = self.held.get(&lead) else {
+            return;
+        };
+        let account = Some(step.account).filter(|account| *account != held.account);
+        // An account's own default is a model by name on the CLI that runs.
+        let id = match (&step.model, account) {
+            (Some(model), _) => model.clone(),
+            (None, Some(_)) => String::new(),
+            (None, None) => (self.model_choice(step.account, None))
+                .map(|choice| choice.id)
+                .unwrap_or_default(),
+        };
+        let label = self.label_of(step.account, &id);
+        let switch = Switch {
+            model: Some(Pick { id, label, account }),
+            effort,
+            go_on,
+            route: Some(routed),
+            ..Switch::default()
+        };
+        self.set_switch(lead, switch);
+        self.switches.leads.entry(lead).or_default();
+        self.pull_back(lead);
+        self.publish(lead);
+    }
+
+    /// Takes back a move along an agent's priority list that waits.
+    pub(super) fn cancel_route(&mut self, lead: AgentId) {
+        if self.moving_line(lead).is_some() {
+            self.cancel_switch(lead);
+        }
+    }
+
+    /// The line about the move an agent's switch makes along its priority
+    /// list, if that's what it does.
+    pub(super) fn moving_line(&self, lead: AgentId) -> Option<Line> {
+        let switch = self.held.get(&lead)?.switch.as_ref()?;
+        switch.route.as_ref().map(|routed| routed.line.clone())
     }
 
     /// The lead agent `agent` is, when a switch can be queued for it.
@@ -254,6 +318,8 @@ impl Manager {
             return self.cancel_switch(lead);
         }
         switch.failed = None;
+        // What you ask for goes before what the priority list wants.
+        switch.route = None;
         info!(%lead, what = %switch.name(), "a switch waits for the agent's turn to end");
         self.set_switch(lead, switch);
         self.switches.leads.entry(lead).or_default();
@@ -432,7 +498,7 @@ impl Manager {
     }
 
     /// What `account`'s list calls the model `id`.
-    fn label_of(&self, account: AccountId, id: &str) -> Option<String> {
+    pub(super) fn label_of(&self, account: AccountId, id: &str) -> Option<String> {
         self.listed(account, id).map(|choice| choice.label)
     }
 
@@ -529,6 +595,9 @@ impl Manager {
                         held.effort = Some(effort);
                     }
                     self.end_switch(lead);
+                    if let Some(routed) = &switch.route {
+                        self.route_made(lead, routed);
+                    }
                     if running {
                         self.revive(lead);
                     } else {
@@ -550,8 +619,7 @@ impl Manager {
             for change in changes {
                 self.record_after(lead, change);
             }
-            self.end_switch(lead);
-            self.send_held(lead);
+            self.switch_made(lead);
             return;
         };
         if self.restarts_first(lead, &switch) {
@@ -644,11 +712,22 @@ impl Manager {
         }
         // One you added meanwhile is made on the next pass.
         if left.is_empty() && !self.switches.is_making(lead) {
-            self.end_switch(lead);
-            self.send_held(lead);
+            self.switch_made(lead);
         } else {
             self.save(lead);
         }
+    }
+
+    /// The CLI an agent runs took its switch, so what waited behind it goes.
+    fn switch_made(&mut self, lead: AgentId) {
+        let switch = self.held.get(&lead).and_then(|held| held.switch.as_ref());
+        let routed = switch.and_then(|switch| switch.route.clone());
+        self.end_switch(lead);
+        if let Some(routed) = routed {
+            self.route_line(lead, routed.line.clone());
+            self.route_made(lead, &routed);
+        }
+        self.send_held(lead);
     }
 
     /// An agent's switch was made or taken back. An agent whose turn it cut
@@ -674,6 +753,14 @@ impl Manager {
         else {
             return;
         };
+        // One nobody asked for doesn't hold your messages up.
+        if let Some(routed) = switch.route.take() {
+            self.route_failed(lead, &routed, reason);
+            self.end_switch(lead);
+            self.send_held(lead);
+            self.show_route(lead);
+            return;
+        }
         let what = switch.name();
         switch.failed = Some(reason.to_owned());
         switch.now = false;

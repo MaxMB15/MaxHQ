@@ -47,6 +47,7 @@ import { NetworkCard, RememberedAddressesCard } from "./network";
 import { NewAgentsCard } from "./new-agents";
 import { ConnectionCard, LibraryCard, StatusCard } from "./overview";
 import { PlacementCard } from "./placement";
+import { PriorityListCard, priorityTerms } from "./priority-list";
 import { AgentMemoryCard, HistoryCard, IdleCard, SleepCard } from "./resources";
 import { AlertsCard, OutsideSessionsCard, SettlingCard } from "./settling";
 import { SetupTokensCard, TerminalsCard } from "./terminals";
@@ -123,6 +124,7 @@ const CARDS: readonly DeviceCard[] = [
 		],
 		Body: LimitsCard,
 	},
+	{ id: "priority-list", words: priorityTerms, Body: PriorityListCard },
 	{
 		id: "settling",
 		words: () => [

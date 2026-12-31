@@ -25,6 +25,7 @@ import { KeyboardScreen } from "../../ui/KeyboardScreen";
 import { Muted } from "../devices/section";
 import { ProjectSavedFiles } from "./device-saved-files";
 import { ProjectDevice } from "./project-device";
+import { ProjectPriorityList } from "./priority-list";
 import { ProjectWorktrees } from "./project-worktrees";
 
 export const ProjectSettingsScreen = ({ navigation, route }: ScreenProps<"ProjectSettings">) => {
@@ -75,6 +76,15 @@ export const ProjectSettingsScreen = ({ navigation, route }: ScreenProps<"Projec
 						/>
 					))
 				)}
+				{[...new Set([...devices, ...worktreeDevices(view, id)])].map((device) => (
+					<ProjectPriorityList
+						key={device}
+						project={id}
+						device={device}
+						view={view}
+						now={now}
+					/>
+				))}
 				{worktreeDevices(view, id).map((device) => (
 					<ProjectWorktrees
 						key={device}

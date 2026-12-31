@@ -594,6 +594,7 @@ mod tests {
                     workflow_env_allowed: None,
                     worktrees: Default::default(),
                     save_large: false,
+                    routing: None,
                     commands: Vec::new(),
                     notify: None,
                 }),
@@ -653,6 +654,7 @@ mod tests {
                 mcp: None,
                 notify: None,
                 takes_messages: false,
+                route: None,
             }),
         }]);
         ports.report(world.container, vec![cli, port(3000, Some("a"))]);

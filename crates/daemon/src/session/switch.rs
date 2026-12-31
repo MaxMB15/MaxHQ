@@ -239,6 +239,10 @@ impl Manager {
     /// Makes the agent `to`'s, with the marker where it moved and the
     /// handoff its next message carries.
     fn arrive(&mut self, lead: AgentId, to: &Account, config_dir: PathBuf, model: String) {
+        // What moved it along its priority list stands before the marker.
+        if let Some(line) = self.moving_line(lead) {
+            self.route_line(lead, line);
+        }
         let now = self.clock.wall();
         // What you took it back from stays with the vendor it leaves.
         self.past_undo(lead);
@@ -321,6 +325,7 @@ impl Manager {
         }
         self.save(lead);
         self.publish(lead);
+        self.show_route(lead);
     }
 
     /// `action` with the conversation in front of its message, when it's

@@ -91,6 +91,7 @@ const DEVICE_SPOTS = {
 	connection: "overview",
 	"new-agents": "agents",
 	limits: "agents",
+	"priority-list": "agents",
 	settling: "agents",
 	"outside-sessions": "agents",
 	resets: "agents",

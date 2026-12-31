@@ -119,6 +119,7 @@ fn settings(project: ProjectId, on: bool, allowed: Option<AllowedWorkflowEnv>) -
     Entity::ProjectSettings(ProjectSettings {
         worktrees: Default::default(),
         save_large: false,
+        routing: None,
         commands: Vec::new(),
         project,
         device: device().id,

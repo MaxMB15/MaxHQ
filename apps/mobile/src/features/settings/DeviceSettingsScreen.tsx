@@ -59,6 +59,7 @@ import { NetworkCard, OnTheMacCard, RememberedCard } from "./device-network";
 import { PicturesCard } from "./device-pictures";
 import { type CardProps, useDeviceSave } from "./device-parts";
 import { AttachmentsCard } from "./device-attachments";
+import { PriorityListCard } from "./priority-list";
 import { SavedFilesCard } from "./device-saved-files";
 import { AgentNotifyCard } from "./agent-notify-card";
 import { someCards } from "./device-settings";
@@ -87,6 +88,7 @@ const Cards = (section: SectionProps) => {
 			<WorkflowQuietCard {...props} />
 			{some.chatgpt ? <OutsideCard {...props} /> : null}
 			<LimitsCard {...props} />
+			<PriorityListCard {...props} />
 			<ResetNoticeCard {...props} />
 			<AccessCard {...props} />
 			<ActionsCard {...props} />

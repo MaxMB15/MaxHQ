@@ -51,6 +51,7 @@ pub mod pulls;
 pub mod quote_span;
 pub mod release;
 pub mod rewind;
+pub mod routing;
 pub mod schedule;
 pub mod secret_names;
 pub mod service;

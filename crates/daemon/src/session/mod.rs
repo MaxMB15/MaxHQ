@@ -76,6 +76,7 @@ mod restart;
 mod revive;
 mod rewind;
 mod rewind_files;
+mod routing;
 mod running;
 mod runs;
 mod saves;
@@ -857,6 +858,9 @@ enum Input {
     /// A reset you used landed on this Codex or Claude account, so the
     /// agents its limit held carry on now.
     ResetUsed(AccountId),
+    /// Something priority lists go by changed: a usage reading, a sign-in
+    /// or a list.
+    RoutesStale,
     /// The skills in these checkouts changed.
     SkillsChanged(Vec<crate::skills::deliver::Changed>),
     /// A move's switch resumes its agent in the copy.
@@ -1135,6 +1139,8 @@ struct Manager {
     memory: agent_limits::Memory,
     /// The agents a queued switch waits on, and the changes being made.
     switches: queued_switch::Switches,
+    /// What priority lists have agents do.
+    routes: routing::Routes,
     /// What leads wait on among the agents they started.
     children: children::Children,
     /// The wakes that wait for the notification of the same turn.
@@ -1272,6 +1278,7 @@ impl Manager {
             idle: idle::Idle::default(),
             memory: agent_limits::Memory::default(),
             switches: queued_switch::Switches::default(),
+            routes: routing::Routes::default(),
             children: children::Children::default(),
             starters: starters::Starters::default(),
             flush_at: None,
@@ -1301,6 +1308,7 @@ impl Manager {
                 }
             }
         });
+        tokio::spawn(routing::watch(self.hub.clone(), self.tx.clone()));
         if let Some(mut notes) = self.terminal_notes.take() {
             let tx = self.tx.clone();
             tokio::spawn(async move {
@@ -1403,6 +1411,7 @@ impl Manager {
             .chain(servers)
             .chain(self.limit_waits.values().copied())
             .chain(self.carry_on_deadline())
+            .chain(self.routes_deadline())
             .chain(self.winding_until())
             .chain(self.restart_report.as_ref().map(|report| report.due))
             .chain(self.flush_at)
@@ -1469,6 +1478,7 @@ impl Manager {
         self.limits_reset();
         self.report_restart();
         self.carry_ons_due();
+        self.routes_due();
         self.inbox_timers();
         self.settle_waits();
         self.replies_due();
@@ -1607,6 +1617,7 @@ impl Manager {
                 self.count_turn(&moved);
                 self.agent_moved(moved.agent, moved.from.as_ref(), &moved.to);
                 self.continue_at_limit(&moved);
+                self.route_moved(&moved);
                 self.take_over_moved(&moved);
                 self.fresh_moved(&moved);
                 self.actions_moved(moved.agent, moved.from.as_ref(), &moved.to);
@@ -1639,7 +1650,11 @@ impl Manager {
                 self.local_run(account);
                 self.release_changed_servers(Some(account)).await;
             }
-            Input::ResetUsed(account) => self.reset_used(account).await,
+            Input::ResetUsed(account) => {
+                self.limits_lifted(account);
+                self.reset_used(account).await;
+            }
+            Input::RoutesStale => self.routes_stale(),
             Input::SkillsChanged(changed) => self.skills_changed(changed).await,
             Input::ResumeMoved { resume, done } => self.resume_moved(resume, done),
             Input::StopIn { workspace, done } => self.stop_in(workspace, done),
@@ -1937,6 +1952,7 @@ impl Manager {
         }
         agent.effort.clone_from(&held.effort);
         agent.queued_switch = self.shown_switch(lead).map(Box::new);
+        agent.route = self.routes.shown(lead).cloned().map(Box::new);
         if let Some(mcp) = &mut agent.mcp {
             self.show_mcp(lead, held.account, &mut mcp.servers);
         }
@@ -2186,6 +2202,7 @@ impl Manager {
             mcp: None,
             notify: None,
             takes_messages: false,
+            route: None,
         }
     }
 

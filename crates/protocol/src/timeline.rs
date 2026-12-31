@@ -379,6 +379,16 @@ pub enum ItemBody {
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         to_local: bool,
     },
+    /// The agent moved along its priority list here, or started on another
+    /// step than its first. A [`ItemBody::Handoff`] follows when it went to
+    /// another account. An older app shows nothing for it. Since
+    /// [`crate::message::ROUTING_SINCE`].
+    Routed {
+        /// The move.
+        moved: Box<crate::routing::RouteMove>,
+        /// When the step it left has room again, if that's known.
+        back_at: Option<Timestamp>,
+    },
     /// The agent started a fresh vendor session here, with the same vendor,
     /// model and permission, for a task's run. What comes before it stays
     /// in the timeline, but the agent no longer has it in its context. An
@@ -1487,6 +1497,31 @@ mod tests {
                 to_model: Some("qwen3.6-35b-a3b@ud-q4_k_xl".into()),
                 from_local: false,
                 to_local: true,
+            },
+            ItemBody::Routed {
+                moved: Box::new(crate::routing::RouteMove {
+                    from: crate::routing::RouteEnd {
+                        account: AccountId::derive("claude"),
+                        vendor: Vendor::Claude,
+                        local: false,
+                        model: Some("Opus".into()),
+                    },
+                    to: crate::routing::RouteEnd {
+                        account: AccountId::derive("codex"),
+                        vendor: Vendor::Codex,
+                        local: false,
+                        model: None,
+                    },
+                    reason: crate::routing::RouteWhy::UsedUp {
+                        limit: crate::routing::RouteLimit {
+                            window_minutes: 10_080,
+                            model: None,
+                            resets_at: Some(Timestamp(1_761_350_400_000)),
+                        },
+                    },
+                    at_start: false,
+                }),
+                back_at: Some(Timestamp(1_761_350_400_000)),
             },
             ItemBody::NewSession,
             ItemBody::Fork {

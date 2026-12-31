@@ -229,6 +229,15 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             maxhq_protocol::notify::NotifySettings::default(),
         )
         .constant("NOTIFY_REACHES", maxhq_core::notify::audience::reaches())
+        .constant("ROUTING_SINCE", maxhq_protocol::message::ROUTING_SINCE)
+        .constant(
+            "ROUTING_DEFAULTS",
+            maxhq_protocol::routing::RoutingSettings::default(),
+        )
+        .constant(
+            "ROUTING_MAX_STEPS",
+            maxhq_protocol::routing::MAX_STEPS as u32,
+        )
         .constant(
             "SIGNED_UPDATES_SINCE",
             maxhq_protocol::message::SIGNED_UPDATES_SINCE,

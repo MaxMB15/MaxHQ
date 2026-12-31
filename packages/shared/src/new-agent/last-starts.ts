@@ -7,11 +7,13 @@
 // a default you left alone still follows the device's settings. A mode comes
 // back only in the very place you picked it for, so Full access in a
 // project's container never carries over to its folder on your Mac, or to
-// another project.
+// another project. Where a priority list says what new agents run on, the
+// last login, model and effort level stay out.
 
 import type { AccountId, DeviceId, PermissionMode, ProjectId, WorkspaceId } from "../bindings";
 import { type PrefStorage, type StoredValue, storedValue } from "../lib/kept-pref";
 import { MODES } from "../settings/permission";
+import { listFor } from "../settings/priority-list";
 import type { ViewState } from "../view/replica";
 
 import { type Choices, resolve, type Resolved, workspaceOptions } from "./spec";
@@ -121,11 +123,14 @@ export const withProjectPicks = (
 	if (!last) return asked;
 	// A checkout that's gone or can't be reached leaves the place open.
 	const there = workspaceOptions(view, project!).find((o) => o.value === last.workspace);
-	return {
-		...withAgent(asked, last),
+	const placed = {
+		...asked,
 		workspace: choices.workspace ?? (there?.disabled === false ? there.value : null),
 		worktree: choices.worktree ?? last.worktree,
 	};
+	// Where there's a priority list, that says what runs.
+	const { device } = resolve(view, placed);
+	return listFor(view, project, device).length > 0 ? placed : withAgent(placed, last);
 };
 
 /**
@@ -144,7 +149,9 @@ export const withPlacePicks = (
 	const last = project === null ? undefined : starts.projects[project];
 	const same = workspace !== undefined && last?.modeIn === workspace.id;
 	return {
-		...withAgent(choices, starts.devices[device]),
+		...(listFor(view, project, device).length > 0
+			? choices
+			: withAgent(choices, starts.devices[device])),
 		mode: choices.mode ?? (same ? last.mode : null),
 	};
 };

@@ -137,6 +137,7 @@ impl Manager {
             title,
             asked_title: None,
             origin: None,
+            route: Default::default(),
         };
         let agent = self.placeholder(
             id,

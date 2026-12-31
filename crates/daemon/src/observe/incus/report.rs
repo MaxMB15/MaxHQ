@@ -191,6 +191,7 @@ pub fn report(
         mcp: None,
         notify: None,
         takes_messages: false,
+        route: None,
     };
     Some(Report {
         project,

@@ -11,6 +11,7 @@ use maxhq_protocol::ids::{AgentId, DeviceId};
 use maxhq_protocol::model::{
     Activity, Agent, Inbox, InboxChange, PauseReason, Pin, Settled, Settler,
 };
+use maxhq_protocol::routing::checked_steps;
 use maxhq_protocol::tasks::{Task, TaskTarget};
 use maxhq_protocol::time::Timestamp;
 
@@ -58,12 +59,15 @@ pub fn apply(inbox: &Inbox, change: &InboxChange, now: Timestamp) -> Inbox {
         InboxChange::FullSpeed { on } => next.full_speed = *on,
         InboxChange::CompactAt { tokens } => next.compact_at = *tokens,
         InboxChange::Notify { level } => next.notify = *level,
+        InboxChange::Routing { steps } => next.routing = steps.clone().map(checked_steps),
         InboxChange::Restore { inbox } => {
-            let (cleared, notify) = (next.cleared, next.notify);
+            let (cleared, notify, routing) = (next.cleared, next.notify, next.routing.take());
             next = inbox.clone();
-            // An undo of a settle isn't about its notifications, and a
-            // client from before them would leave your pick out.
+            // An undo of a settle isn't about its notifications or its
+            // priority list, and a client from before them would leave your
+            // pick out.
             next.notify = notify;
+            next.routing = routing;
             if !is_snoozed(&next, now) {
                 next.snoozed_until = None;
                 next.snoozed_at = None;
@@ -311,6 +315,7 @@ mod tests {
             mcp: None,
             notify: None,
             takes_messages: false,
+            route: None,
         }
     }
 

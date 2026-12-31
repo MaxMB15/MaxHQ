@@ -821,6 +821,18 @@ pub enum ClientMessage {
         /// What reaches you, or none for the device's setting.
         level: Option<NotifyLevel>,
     },
+    /// Changes the priority list a project's agents on the device go by, in
+    /// [`ProjectSettings::routing`]. Since [`ROUTING_SINCE`].
+    SetProjectRouting {
+        /// Makes a resend after a dropped connection safe.
+        key: IdempotencyKey,
+        /// The device that keeps it.
+        device: DeviceId,
+        /// The project.
+        project: ProjectId,
+        /// The steps, empty for no list, or none for the device's list.
+        steps: Option<Vec<crate::routing::RouteStep>>,
+    },
     /// Asks how much the files a device saved around its agents' turns take.
     /// The outcome is [`ActionOutcome::SavedFiles`]. A resend looks again.
     /// Since [`SAVED_FILES_SINCE`].
@@ -3209,6 +3221,15 @@ impl ClientMessage {
             }
             | Self::SetProjectNotify { .. } => QUIET_AGENTS_SINCE,
             Self::SetInbox {
+                change: InboxChange::Routing { .. },
+                ..
+            }
+            | Self::SetProjectRouting { .. }
+            | Self::SwitchAgent {
+                ask: SwitchAsk::Stay | SwitchAsk::Follow { .. },
+                ..
+            } => ROUTING_SINCE,
+            Self::SetInbox {
                 change:
                     InboxChange::MemoryLimit { .. }
                     | InboxChange::KeepLoaded { .. }
@@ -3378,6 +3399,7 @@ impl ClientMessage {
             | Self::SetProjectSaving { key, .. }
             | Self::SetProjectCommands { key, .. }
             | Self::SetProjectNotify { key, .. }
+            | Self::SetProjectRouting { key, .. }
             | Self::ReadSavedFiles { key, .. }
             | Self::DeleteSavedFiles { key, .. }
             | Self::WindDown { key, .. }
@@ -4689,6 +4711,16 @@ pub const TASK_ONCE_SINCE: u32 = 129;
 /// [`crate::agents::AgentOrigin::notify`]. An older one passes every
 /// notification on. Since protocol 126.
 pub const QUIET_AGENTS_SINCE: u32 = 126;
+
+/// The first protocol whose `maxd` moves an agent along a priority list, as
+/// [`crate::routing`] says. It keeps lists in
+/// [`crate::model::DeviceSettings::routing`],
+/// [`crate::model::ProjectSettings::routing`] and
+/// [`crate::model::Inbox::routing`], shows where an agent stands as
+/// [`crate::model::Agent::route`], and takes [`SwitchAsk::Stay`] and
+/// [`SwitchAsk::Follow`]. An older one leaves every agent where it is. Since
+/// protocol 136.
+pub const ROUTING_SINCE: u32 = 136;
 
 /// When [`ClientMessage::TakeOver`] stops the terminal's CLI.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
@@ -6640,6 +6672,7 @@ mod tests {
                         attachment_days: 90,
                         reset_notes: Vec::new(),
                         fetch_worktrees: true,
+                        routing: Default::default(),
                         notify: Default::default(),
                     }),
                 },
@@ -7632,6 +7665,7 @@ mod tests {
                         workflow_env_allowed: None,
                         worktrees: Default::default(),
                         save_large: false,
+                        routing: None,
                         commands: Vec::new(),
                         notify: None,
                     },
@@ -8577,6 +8611,7 @@ mod tests {
             attachment_days: 90,
             reset_notes: Vec::new(),
             fetch_worktrees: true,
+            routing: Default::default(),
             notify: Default::default(),
         };
         assert_eq!(old.changes_from(Some(&old)), []);

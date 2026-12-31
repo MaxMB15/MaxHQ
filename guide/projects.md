@@ -111,6 +111,7 @@ A project's settings open from its menu in the sidebar: click ⋯ on the project
 - General holds Workspaces, the project's containers on devices with Incus, with New workspace and Copy to another device….
 - Each device that has the project in a folder gets a "Commands on {device}" part, with the commands you run from an agent's header.
 - Below that, each device that hosts workspaces for the project gets an "On {device}" part, kept on the device. Change a field, then click Save.
+- A device with a priority list turned on gets a "Priority list on {device}" part: the device's list, one of the project's own, or none. It saves as you change it. See [Use up one subscription before another](agents-composer.md#use-up-one-subscription-before-another).
 - The devices that have the project in a folder get a "Worktrees on {device}" part too, with a Save of its own.
 - The same devices get a "Files saved for rewinding on {device}" part, with a switch that saves as you click it.
 - Skills holds the project's own skills.

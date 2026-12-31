@@ -213,6 +213,9 @@ impl Manager {
         if settles {
             self.stop_settled(agent);
         }
+        if matches!(change, InboxChange::Routing { .. }) {
+            self.show_route(agent);
+        }
         ActionOutcome::Done
     }
 

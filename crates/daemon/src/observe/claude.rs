@@ -331,6 +331,7 @@ impl Observer {
             mcp: None,
             notify: None,
             takes_messages: false,
+            route: None,
         }));
         if let Some(event) = attention {
             out.push(Entity::Attention(event));
@@ -420,6 +421,7 @@ impl Observer {
             mcp: None,
             notify: None,
             takes_messages: false,
+            route: None,
         }
     }
 }
@@ -977,6 +979,7 @@ pub(crate) mod tests {
             mcp: None,
             notify: None,
             takes_messages: false,
+            route: None,
         };
         hub.apply([Change::Upsert {
             value: Entity::Agent(elsewhere),

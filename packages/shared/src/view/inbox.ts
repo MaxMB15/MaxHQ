@@ -100,14 +100,18 @@ export const apply = (inbox: Inbox, change: InboxChange, now: Timestamp): Inbox 
 			return { ...inbox, compact_at: change.tokens };
 		case "notify":
 			return { ...inbox, notify: change.level };
+		case "routing":
+			return { ...inbox, routing: change.steps };
 		case "clear":
 			return clear(inbox, Math.min(change.through, now));
 		case "restore": {
-			// Which notifications you get isn't what an undo of a settle is about.
-			const { notify } = inbox;
+			// Which notifications you get, and its priority list, aren't what an
+			// undo of a settle is about.
+			const { notify, routing } = inbox;
+			const kept = { ...change.inbox, notify, ...(routing == null ? {} : { routing }) };
 			const restored = isSnoozed(change.inbox, now)
-				? { ...change.inbox, notify }
-				: { ...change.inbox, notify, snoozed_until: null, snoozed_at: null };
+				? kept
+				: { ...kept, snoozed_until: null, snoozed_at: null };
 			// An undo puts back where the agent sat, not what the bell showed.
 			return inbox.cleared == null ? restored : clear(restored, inbox.cleared);
 		}
