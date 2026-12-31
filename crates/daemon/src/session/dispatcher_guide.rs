@@ -25,6 +25,9 @@ const HITS: usize = 4;
 
 /// The longest excerpt, in characters.
 const EXCERPT: usize = 240;
+/// How long a search's answer gets, in bytes, about 400 tokens. The sections
+/// that fit least well go first.
+const ANSWER: usize = 1600;
 
 /// The most links a section gives.
 const LINKS: usize = 4;
@@ -170,7 +173,14 @@ impl Guide {
                 hit
             })
             .collect();
-        json!({"guide_version": VERSION, "sections": found})
+        let mut answer = json!({"guide_version": VERSION, "sections": found});
+        while answer.to_string().len() > ANSWER
+            && let Some(sections) = answer["sections"].as_array_mut()
+            && sections.len() > 1
+        {
+            sections.pop();
+        }
+        answer
     }
 
     /// The section with the id `id`, or the list of a page's sections when
@@ -512,8 +522,7 @@ Click Show the code.
             if !top.iter().any(|section| section["id"] == wanted) {
                 missed.push(format!("{query}: {found}"));
             }
-            // About 400 tokens at most.
-            assert!(found.len() < 1600, "{found}");
+            assert!(found.len() <= ANSWER, "{found}");
         }
         assert!(missed.is_empty(), "{missed:#?}");
         assert_eq!(

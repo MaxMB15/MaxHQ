@@ -190,8 +190,11 @@ async fn you_can_turn_a_quiet_agent_on_and_its_starter_cant_turn_it_off() {
     .await;
     assert_eq!(h.inbox(child).notify, Some(NotifyLevel::Everything));
     h.choose(child, None).await;
-    let quiet = h.notify(child).expect("your pick is gone");
-    assert_eq!(quiet.by, NotifyBy::Starter);
+    eventually("your pick is gone", || {
+        h.notify(child)
+            .is_some_and(|quiet| quiet.by == NotifyBy::Starter)
+    })
+    .await;
 }
 
 #[tokio::test]

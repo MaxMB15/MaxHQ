@@ -80,6 +80,18 @@ impl Harness {
         tokio::time::sleep(QUIET).await;
     }
 
+    /// Waits until `text` went to a CLI `times` times, letting that time pass
+    /// again while it hasn't, since the idle CLI's word can come in late.
+    async fn goes(&self, text: &str, times: usize) {
+        eventually("it goes again", || {
+            self.clock.advance(SETTLED);
+            self.times(text) >= times
+        })
+        .await;
+        self.settles().await;
+        assert_eq!(self.times(text), times, "{text} goes again, once");
+    }
+
     /// How often the message `text` went to a CLI.
     fn times(&self, text: &str) -> usize {
         self.count(&format!("send {text}"))
@@ -153,8 +165,7 @@ async fn a_message_codex_never_got_goes_again() {
     h.settles().await;
     assert_eq!(h.times("Only once"), 1);
     h.idles(agent, server, Vec::new()).await;
-    h.settles().await;
-    assert_eq!(h.times("Only once"), 2);
+    h.goes("Only once", 2).await;
 
     // It's on its way again, so another restart asks the same.
     let keys = h.vendors.left();
@@ -213,8 +224,7 @@ async fn the_same_words_twice_are_two_messages() {
         // More news of the first doesn't stand for the second.
         let news = reply(agent, "a9", "Going", ItemStatus::Completed);
         h.idles(agent, server, vec![upsert(agent, news)]).await;
-        h.settles().await;
-        assert_eq!(h.times("Go on"), 3, "the second goes again, once");
+        h.goes("Go on", 3).await;
     }
 }
 
@@ -227,8 +237,7 @@ async fn words_you_sent_before_dont_stand_for_a_new_message() {
     h.restarts().await;
     let old = vec![shown(agent, "codex:u1", "Go on", earlier)];
     h.idles(agent, server, old).await;
-    h.settles().await;
-    assert_eq!(h.times("Go on"), 2);
+    h.goes("Go on", 2).await;
 }
 
 #[tokio::test]
