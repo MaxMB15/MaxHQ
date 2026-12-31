@@ -35,10 +35,12 @@ These are in scope:
 
 ## Encryption
 
-Someone can record encrypted traffic now and open it once quantum computers can break the key exchange. So where both ends have it, MaxHQ agrees on keys with ML-KEM-768 and X25519 together, and a recording stays closed while either one holds. ML-KEM never runs alone, and an end without it gets X25519.
+Someone can record encrypted traffic now and open it once quantum computers can break the key exchange. So where both ends have it, MaxHQ agrees on keys with ML-KEM-768 and X25519 together, and a recording stays closed while either one holds. ML-KEM never runs alone, and an end without it gets a classical exchange.
 
 - TLS, for network access and for HTTPS to services such as GitHub and APNs: X25519MLKEM768.
-- SSH that MaxHQ runs itself, on phones, on Windows and in container workspaces: `mlkem768x25519-sha256`. Elsewhere the system's OpenSSH does the exchange. It has had a post-quantum one on by default since 9.0, and a device with an older one gets a classical exchange.
+- SSH from the desktop app on macOS and Linux, and between devices: the system's OpenSSH, asked for the post-quantum exchanges it has before any other. That's `mlkem768x25519-sha256`, or `sntrup761x25519-sha512` when either end is older than OpenSSH 9.9. The device needs OpenSSH 9.0 or later. An order in your own `~/.ssh/config` stands, and so does a machine's list that leaves these out, as one for FIPS does. A jump host's own connection keeps your ssh's order; what goes through it is encrypted to the device as above.
+- SSH with MaxHQ's own client or server, on phones, on Windows and in container workspaces: `mlkem768x25519-sha256` only. A phone or a Windows PC needs OpenSSH 9.9 or later on the device.
+- Not covered: ssh that other programs start, such as an editor's to a device, git's, or your own in a terminal. They use your ssh's order, and macOS puts a classical exchange, `ecdh-sha2-nistp256`, first in its own.
 - Pushes: HPKE (RFC 9180) with X-Wing, for Android phones and for iPhones on iOS 26 and later. Other iPhones, and phones whose app is from before this, get X25519, HKDF-SHA256 and ChaCha20-Poly1305. A push's timing and size, the agent's ID and the kind of notification aren't sealed.
 
 These still use classical signatures, which nobody can forge after the fact: the signatures on updates (Ed25519), app keys, SSH host and user keys, and the certificate for network access. They hold until someone has such a computer, and change once the tools that check them read a post-quantum kind.

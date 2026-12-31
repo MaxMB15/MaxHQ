@@ -381,6 +381,9 @@ pub struct Setup<'a, R: Run> {
     /// The ssh options that trust the host key you confirmed, when your
     /// own `known_hosts` didn't have it.
     trust: Vec<String>,
+    /// The ssh options that ask for a post-quantum key exchange first, where
+    /// your ssh wouldn't by itself.
+    kex: Vec<String>,
     /// The app key to hand over with MaxHQ's SSH key, and its label.
     app_key: Option<(String, String)>,
 }
@@ -398,6 +401,7 @@ impl<'a, R: Run> Setup<'a, R> {
             host: host.to_owned(),
             wsl: None,
             trust: Vec::new(),
+            kex: Vec::new(),
             app_key: None,
         })
     }
@@ -569,11 +573,15 @@ impl<'a, R: Run> Setup<'a, R> {
         confirms: &Confirmations,
         step: &(dyn Fn(Step) + Sync),
     ) -> Result<HostKeys, SetupError> {
+        let config = crate::ssh_config::resolve_with(self.run, &self.host).await;
+        self.kex = config
+            .iter()
+            .filter_map(|config| config.kex_first.as_deref())
+            .flat_map(|kex| ["-o".to_owned(), format!("KexAlgorithms={kex}")])
+            .collect();
         let keys = known_host_keys(self.run, &self.host).await;
         if !keys.is_empty() {
-            let asked = crate::ssh_config::resolve_with(self.run, &self.host)
-                .await
-                .is_ok_and(|config| !config.keeps_keys_unasked());
+            let asked = config.is_ok_and(|config| !config.keeps_keys_unasked());
             return Ok((keys, asked));
         }
         std::fs::create_dir_all(&self.paths.scratch)
@@ -588,7 +596,8 @@ impl<'a, R: Run> Setup<'a, R> {
         // but this only reads the key: it offers no login, so your public
         // keys stay here, and nothing of yours gets forwarded. A jump host on
         // the way still logs in as usual, with its own ssh.
-        let args = vec![
+        let mut args = self.kex.clone();
+        args.extend([
             "-o".into(),
             "BatchMode=yes".into(),
             "-o".into(),
@@ -608,7 +617,7 @@ impl<'a, R: Run> Setup<'a, R> {
             "--".into(),
             self.host.clone(),
             "true".into(),
-        ];
+        ]);
         // It's refused at the login, and that's fine: ssh checks the key first.
         let _ = self.local("ssh", args).await?;
         let text = std::fs::read_to_string(&scratch).unwrap_or_default();
@@ -680,6 +689,7 @@ impl<'a, R: Run> Setup<'a, R> {
         stdin: Option<Vec<u8>>,
     ) -> Result<String, SetupError> {
         let mut args = vec!["-o".to_owned(), "BatchMode=yes".to_owned()];
+        args.extend(self.kex.iter().cloned());
         args.extend(self.trust.iter().cloned());
         args.push("--".into());
         args.push(self.host.clone());

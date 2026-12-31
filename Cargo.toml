@@ -86,8 +86,10 @@ tokio-rustls = { version = "0.26.6", default-features = false, features = ["ring
 tokio-tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
 # ML-KEM-768, the post-quantum half of the key exchange beside X25519, which
 # ring lacks. Already in the build through russh, and all Rust, where
-# rustls's own needs the aws-lc C build on every platform.
-ml-kem = { version = "0.3.4", features = ["getrandom", "zeroize"] }
+# rustls's own needs the aws-lc C build on every platform. Pinned: 0.3.4 has
+# the hardened reduction, and 0.3.5 on rewrote the arithmetic for speed in
+# December 2026. Read their changes before moving, since russh moves too.
+ml-kem = { version = "=0.3.4", features = ["getrandom", "zeroize"] }
 # HPKE (RFC 9180) with X-Wing, X25519 and ML-KEM-768 in one, which pushes are
 # sealed with. CryptoKit opens the same on an iPhone.
 hpke = { version = "0.15.3", default-features = false, features = ["alloc", "chacha", "getrandom", "mlkem", "x25519"] }

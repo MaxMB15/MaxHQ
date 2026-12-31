@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, PoisonError, RwLock};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, RwLock};
 use std::time::Duration;
 
 use maxhq_app::devices::Devices;
@@ -47,6 +47,8 @@ const PAIR_TIMEOUT: Duration = Duration::from_secs(30);
 /// How long the links stay after the app leaves the screen, so the word
 /// that it left reaches the devices first.
 const LEAVE_GRACE: Duration = Duration::from_millis(300);
+/// How long after the push key didn't read it's tried again.
+const KEY_RETRY: Duration = Duration::from_secs(if cfg!(test) { 1 } else { 30 });
 
 /// The phone's key, for you to let it in by hand.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -109,9 +111,45 @@ struct Shared {
     on_screen: AtomicBool,
     sign_ins: Arc<SignIns>,
     key: PhoneKey,
+    store: Arc<dyn KeyStore>,
     /// The public half of the X-Wing key devices seal pushes to, as base64,
-    /// when this phone can open those.
-    push_hybrid: Option<String>,
+    /// or none when this phone can't open those. Unset until it's read.
+    push_hybrid: OnceLock<Option<String>>,
+    /// The push token the devices don't have yet.
+    push: Mutex<Option<PushToken>>,
+}
+
+impl Shared {
+    /// Gives the devices the push token they don't have yet, with the
+    /// post-quantum key to seal to when this phone opens such a seal. False
+    /// when that key didn't read.
+    fn give_push_token(&self) -> bool {
+        let mut waiting = lock(&self.push);
+        if waiting.is_none() {
+            return true;
+        }
+        let key = match self.push_hybrid.get() {
+            Some(key) => key.clone(),
+            None => match keys::push_hybrid_in(&*self.store) {
+                Ok(key) => self.push_hybrid.get_or_init(|| key).clone(),
+                Err(error) => {
+                    tracing::warn!(%error, "the phone's post-quantum push key didn't read");
+                    return false;
+                }
+            },
+        };
+        if let Some(push) = waiting.take() {
+            self.app.devices().set_push_token(PushToken {
+                hybrid_public: key,
+                ..push
+            });
+        }
+        true
+    }
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 impl Core {
@@ -143,22 +181,13 @@ impl Core {
             .map_err(|error| failed(format!("Couldn't read the phone's books: {error}")))?;
         let seed = keys::seed(&*store, Key::Ssh).map_err(failed)?;
         let push_public = keys::push_public(&*keys::seed(&*store, Key::Push).map_err(failed)?);
-        // Without it, devices seal to the key above, so the phone opens anyway.
-        let push_hybrid = keys::opens_hybrid()
-            .then(|| keys::seed(&*store, Key::PushHybrid))
-            .transpose()
-            .unwrap_or_else(|error| {
-                tracing::warn!(%error, "couldn't make the phone's post-quantum push key");
-                None
-            })
-            .map(|seed| keys::push_hybrid(&seed));
         let runtime = maxhq_os::rt::workers()
             .worker_threads(2)
             .thread_name("maxhq-core")
             .build()
             .map_err(|error| failed(format!("Couldn't start the core: {error}")))?;
         let sign_ins = Arc::new(SignIns::new(
-            store,
+            Arc::clone(&store),
             seed.clone(),
             net::posting(PhoneWs::new()),
         ));
@@ -201,7 +230,9 @@ impl Core {
                 line,
                 push_public,
             },
-            push_hybrid,
+            store,
+            push_hybrid: OnceLock::new(),
+            push: Mutex::new(None),
         });
         let open = Arc::clone(&shared);
         runtime.spawn(async move { open.app.devices().set_foreground(true).await });
@@ -392,18 +423,29 @@ impl Core {
     /// Keeps the push token and kinds, and gives them to every device the
     /// phone links to, now and each time a link comes back, with the key to
     /// seal its pushes to.
+    ///
+    /// While that key doesn't read, the devices keep the token and key they
+    /// have, and this tries again.
     pub fn push_token(&self, push: PushToken) {
-        let push = self.with_push_key(push);
-        self.shared.app.devices().set_push_token(push);
+        *lock(&self.shared.push) = Some(push);
+        if self.shared.give_push_token() {
+            return;
+        }
+        let shared = Arc::clone(&self.shared);
+        self.runtime.spawn(async move {
+            loop {
+                tokio::time::sleep(KEY_RETRY).await;
+                if shared.give_push_token() {
+                    return;
+                }
+            }
+        });
     }
 
-    /// `push` with the post-quantum key to seal to, when this phone opens
-    /// such a seal.
-    pub(crate) fn with_push_key(&self, push: PushToken) -> PushToken {
-        PushToken {
-            hybrid_public: self.shared.push_hybrid.clone(),
-            ..push
-        }
+    /// Whether a push token waits for the key that goes with it.
+    #[cfg(test)]
+    pub(crate) fn push_token_waits(&self) -> bool {
+        lock(&self.shared.push).is_some()
     }
 
     /// Says which agent is on screen, if any, so no device pushes about it,

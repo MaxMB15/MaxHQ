@@ -6,30 +6,38 @@
 
 use std::collections::HashMap;
 use std::io;
-use std::num::NonZeroUsize;
+use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
 
-use openssh::{ControlPersist, KnownHosts, Session, SessionBuilder, Stdio};
+use openssh::{Session, SessionBuilder, Stdio};
+use tokio::process::Command;
 use tracing::debug;
 
 use super::{ssh_reason, RUN_TIMEOUT};
 use crate::masters;
 use crate::pinned::PinnedSsh;
 use crate::setup::Output;
-use crate::ssh_config::{is_safe_destination, SshConfig};
+use crate::ssh_config::{is_post_quantum, is_safe_destination, SshConfig};
 use crate::transport::{Conn, DialError, Rest, StderrTail, CONNECT_TIMEOUT, LOGIN_TIMEOUT};
 
 /// How long a ControlMaster stays up once nothing uses it.
 const MASTER_IDLE_SECS: usize = 600;
+
+/// The master's log, beside its socket.
+const LOG: &str = "log";
+
+/// Has ssh log the key exchange it agrees on, one line each time, whatever
+/// your `LogLevel` is, and nothing else it wouldn't.
+const KEX_LOG: &str = "LogVerbose=kex.c:choose_kex():*";
 
 /// The SSH masters, one per host.
 pub(super) struct Masters {
     /// Where their control sockets go.
     control_dir: Option<PathBuf>,
     /// Masters by the host as the route names it.
-    sessions: Mutex<HashMap<String, Arc<Session>>>,
+    sessions: Mutex<HashMap<String, Arc<Master>>>,
 }
 
 impl Masters {
@@ -57,9 +65,9 @@ impl Masters {
         if pin.is_some_and(|pin| !pin.is_plain()) {
             return Err(DialError::refused("that route can't go in an ssh command"));
         }
-        let session = self.session(host, config, pin).await?;
-        let post_quantum = post_quantum(config, session.control_socket());
-        let spawned = session
+        let master = self.session(host, config, pin).await?;
+        let post_quantum = post_quantum(master.session.control_socket());
+        let spawned = Arc::clone(&master.session)
             .arc_raw_command(command)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -87,7 +95,7 @@ impl Masters {
             rest: Rest {
                 stderr: Some(StderrTail::read(stderr)),
                 post_quantum,
-                _keep: Some(Box::new(child)),
+                _keep: Some(Box::new((child, master))),
             },
         })
     }
@@ -101,11 +109,11 @@ impl Masters {
         config: Option<&SshConfig>,
         command: &str,
     ) -> io::Result<Output> {
-        let session = self
+        let master = self
             .session(host, config, None)
             .await
             .map_err(|err| io::Error::other(err.reason))?;
-        let mut ran = session.raw_command(command);
+        let mut ran = master.session.raw_command(command);
         ran.stdin(Stdio::null());
         let output = match tokio::time::timeout(RUN_TIMEOUT, ran.output()).await {
             Ok(Ok(output)) => output,
@@ -129,42 +137,80 @@ impl Masters {
         host: &str,
         config: Option<&SshConfig>,
         pin: Option<&PinnedSsh>,
-    ) -> Result<Arc<Session>, DialError> {
+    ) -> Result<Arc<Master>, DialError> {
         let existing = self
             .sessions
             .lock()
             .expect("masters lock")
             .get(host)
             .cloned();
-        if let Some(session) = existing {
-            if session.check().await.is_ok() {
-                return Ok(session);
+        if let Some(master) = existing {
+            if master.session.check().await.is_ok() {
+                return Ok(master);
             }
             self.forget(host).await;
         }
 
-        let mut builder = SessionBuilder::default();
-        builder
-            .known_hosts_check(known_hosts(config))
-            .connect_timeout(
-                config
-                    .and_then(|config| config.connect_timeout)
-                    .map_or(CONNECT_TIMEOUT, Duration::from_secs),
-            )
-            .control_persist(ControlPersist::IdleFor(
-                NonZeroUsize::new(MASTER_IDLE_SECS).expect("not zero"),
-            ));
-        if let Some(dir) = &self.control_dir {
-            if let Err(err) = create_private_dir(dir) {
-                debug!(%err, "couldn't make the ssh control folder");
-            } else {
-                builder.control_directory(dir);
+        let master = Arc::new(self.launch(host, config, pin).await?);
+        self.sessions
+            .lock()
+            .expect("masters lock")
+            .insert(host.to_owned(), Arc::clone(&master));
+        Ok(master)
+    }
+
+    /// Logs in to `host` and leaves the master running. It takes the
+    /// arguments openssh's own builder gives ssh, plus the key exchange and
+    /// [`KEX_LOG`], which the builder has no way to pass. As options on the
+    /// command they leave the rest of your config and the machine's as it
+    /// is.
+    async fn launch(
+        &self,
+        host: &str,
+        config: Option<&SshConfig>,
+        pin: Option<&PinnedSsh>,
+    ) -> Result<Master, DialError> {
+        let folder = self.folder().map_err(|err| {
+            DialError::refused(format!("can't make a folder for the ssh connection: {err}"))
+        })?;
+        // Removes the folder again unless ssh logs in.
+        let master = Master::new(&folder);
+        let log = folder.join(LOG);
+        let mut ssh = Command::new("ssh");
+        ssh.stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .kill_on_drop(true)
+            .arg("-E")
+            .arg(&log)
+            .arg("-S")
+            .arg(master.session.control_socket())
+            .args(["-M", "-f", "-N"]);
+        let timeout = config
+            .and_then(|config| config.connect_timeout)
+            .unwrap_or(CONNECT_TIMEOUT.as_secs());
+        let checking = match pin {
+            Some(_) => "yes",
+            None => known_hosts(config),
+        };
+        for option in [
+            format!("ControlPersist={MASTER_IDLE_SECS}s"),
+            "BatchMode=yes".to_owned(),
+            format!("StrictHostKeyChecking={checking}"),
+            format!("ConnectTimeout={timeout}"),
+        ] {
+            ssh.arg("-o").arg(option);
+        }
+        if let Some(config) = config {
+            if let Some(kex) = &config.kex_first {
+                ssh.arg("-o").arg(format!("KexAlgorithms={kex}"));
+            }
+            if config.free_log_verbose {
+                ssh.arg("-o").arg(KEX_LOG);
             }
         }
-        let mut destination = host;
         if let Some(pin) = pin {
-            // A config file in place of yours, since the builder takes no
-            // other options. It holds no secret.
+            // A config file in place of yours. It holds no secret.
             let file = pin
                 .known_hosts
                 .with_file_name(format!("config-{}", pin.alias));
@@ -173,64 +219,140 @@ impl Masters {
                     "can't write the pinned ssh config: {err}"
                 )));
             }
-            builder
-                .config_file(&file)
-                .known_hosts_check(KnownHosts::Strict);
-            destination = &pin.host;
+            ssh.arg("-F").arg(file);
         }
-        let session = match tokio::time::timeout(LOGIN_TIMEOUT, builder.connect(destination)).await
-        {
-            Ok(Ok(session)) => Arc::new(session),
-            Ok(Err(err)) => return Err(ssh_failure(&err)),
-            Err(_) => return Err(DialError::refused("SSH login didn't finish")),
+        // The `ssh://user@host:port` form goes as options, since not every
+        // ssh takes it.
+        let plain = SessionBuilder::default();
+        let (named, destination) = plain.resolve(pin.map_or(host, |pin| &pin.host));
+        if let Some(port) = named.get_port() {
+            ssh.args(["-p", port]);
+        }
+        if let Some(user) = named.get_user() {
+            ssh.args(["-l", user]);
+        }
+        ssh.arg("--").arg(destination);
+
+        // ssh goes to the background once it's logged in, so it's done here.
+        match tokio::time::timeout(LOGIN_TIMEOUT, ssh.status()).await {
+            Ok(Ok(status)) if status.success() => Ok(master),
+            Ok(Ok(_)) => Err(ssh_failure(
+                &std::fs::read_to_string(log).unwrap_or_default(),
+            )),
+            Ok(Err(err)) => Err(DialError::refused(format!("can't run ssh: {err}"))),
+            Err(_) => Err(DialError::refused("SSH login didn't finish")),
+        }
+    }
+
+    /// A new folder for one master, which only this user can open.
+    fn folder(&self) -> io::Result<PathBuf> {
+        let made = self
+            .control_dir
+            .as_deref()
+            .filter(|dir| match create_private_dir(dir) {
+                Ok(()) => true,
+                Err(err) => {
+                    debug!(%err, "couldn't make the ssh control folder");
+                    false
+                }
+            });
+        let dir = match made {
+            Some(dir) => dir.to_owned(),
+            None => default_dir()?,
         };
-        self.sessions
-            .lock()
-            .expect("masters lock")
-            .insert(host.to_owned(), Arc::clone(&session));
-        Ok(session)
+        let folder = dir.join(format!(
+            "{}{:06x}",
+            masters::PREFIX,
+            fastrand::u32(..1 << 24)
+        ));
+        std::fs::DirBuilder::new().mode(0o700).create(&folder)?;
+        Ok(folder)
     }
 
     /// Drops a host's master, and closes it if nothing else holds it.
     pub async fn forget(&self, host: &str) {
         let removed = self.sessions.lock().expect("masters lock").remove(host);
-        if let Some(session) = removed.and_then(|session| Arc::try_unwrap(session).ok()) {
-            let _ = session.close().await;
+        if let Some(master) = removed.and_then(Arc::into_inner) {
+            master.close().await;
         }
     }
 
     /// Closes every master, for a `maxd` that's stopping. Nothing drops
     /// them otherwise, and each leaves its folder behind.
     pub async fn close_all(&self) {
-        let all: Vec<Arc<Session>> = self
+        let all: Vec<Arc<Master>> = self
             .sessions
             .lock()
             .expect("masters lock")
             .drain()
-            .map(|(_, session)| session)
+            .map(|(_, master)| master)
             .collect();
-        futures::future::join_all(all.into_iter().map(close)).await;
+        futures::future::join_all(all.iter().map(|master| master.close())).await;
     }
 }
 
-/// Closes a master, even one a connection still holds, and removes its
-/// folder.
-async fn close(session: Arc<Session>) {
-    match Arc::try_unwrap(session) {
-        Ok(session) => {
-            let _ = session.close().await;
+/// One login, whose ssh runs in the background. Dropping it ends that ssh
+/// and removes its folder.
+struct Master {
+    session: Arc<Session>,
+    closed: AtomicBool,
+}
+
+impl Master {
+    /// The master whose socket and log are in `folder`.
+    fn new(folder: &Path) -> Self {
+        let control = folder.join("master").into_boxed_path();
+        Self {
+            session: Arc::new(Session::resume(control, None)),
+            closed: AtomicBool::new(false),
         }
-        Err(held) => {
-            let control: Box<Path> = held.control_socket().into();
+    }
+
+    /// Ends its ssh, even with connections on it, and removes its folder.
+    async fn close(&self) {
+        if !self.closed.swap(true, Ordering::AcqRel) {
+            let control: Box<Path> = self.session.control_socket().into();
             let _ = Session::resume(control.clone(), None).close().await;
             masters::remove_folder_of(&control);
         }
     }
 }
 
+impl Drop for Master {
+    fn drop(&mut self) {
+        if self.closed.swap(true, Ordering::AcqRel) {
+            return;
+        }
+        let control = self.session.control_socket();
+        // Without a socket it never logged in, or it's gone already.
+        if control.exists() {
+            let _ = std::process::Command::new("ssh")
+                .arg("-S")
+                .arg(control)
+                .args(["-o", "BatchMode=yes", "-O", "exit", "none"])
+                .stdin(std::process::Stdio::null())
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .status();
+        }
+        masters::remove_folder_of(control);
+    }
+}
+
+/// Where a master's folder goes without a control folder: your state
+/// folder, as openssh has it.
+fn default_dir() -> io::Result<PathBuf> {
+    let state = std::env::var_os("XDG_STATE_HOME")
+        .map(PathBuf::from)
+        .or_else(|| std::env::home_dir().map(|home| home.join(".local").join("state")))
+        .filter(|dir| dir.is_absolute())
+        .ok_or_else(|| io::Error::other("there's no home folder"))?;
+    std::fs::create_dir_all(&state)?;
+    Ok(state)
+}
+
 /// Makes a folder only this user can open.
 fn create_private_dir(dir: &Path) -> io::Result<()> {
-    use std::os::unix::fs::DirBuilderExt;
     std::fs::DirBuilder::new()
         .recursive(true)
         .mode(0o700)
@@ -239,72 +361,217 @@ fn create_private_dir(dir: &Path) -> io::Result<()> {
 
 /// The host key policy the host's own config asks for. ssh's default,
 /// `ask`, can't ask in the background, so it refuses unknown keys.
-fn known_hosts(config: Option<&SshConfig>) -> KnownHosts {
+fn known_hosts(config: Option<&SshConfig>) -> &'static str {
     match config.and_then(|config| config.strict_host_key_checking.as_deref()) {
-        Some("accept-new") => KnownHosts::Add,
-        Some("no" | "off") => KnownHosts::Accept,
-        _ => KnownHosts::Strict,
+        Some("accept-new") => "accept-new",
+        Some("no" | "off") => "no",
+        _ => "yes",
     }
 }
 
-/// How ssh's warning about a key exchange a quantum computer could undo
-/// starts, in its log.
-const WEAK_KEX: &str = "** WARNING: connection is not using a post-quantum key exchange";
-
-/// Whether the master at `control` agreed on its keys in a way a quantum
-/// computer couldn't undo from a recording. OpenSSH 10.1 and later warn in
-/// the master's log when it didn't, unless your config quiets them, so no
-/// warning says it did. An older ssh says nothing, and neither does this.
-fn post_quantum(config: Option<&SshConfig>, control: &Path) -> Option<bool> {
-    if !config?.warns_of_weak_kex() {
-        return None;
-    }
-    let log = std::fs::read_to_string(control.with_file_name("log")).ok()?;
-    Some(!log.contains(WEAK_KEX))
+/// The key exchange the master at `control` agreed on, from its log, once
+/// [`KEX_LOG`] had it say so. The last one counts, since long connections
+/// agree on new keys now and then.
+fn post_quantum(control: &Path) -> Option<bool> {
+    let log = std::fs::read_to_string(control.with_file_name(LOG)).ok()?;
+    let (_, name) = log
+        .lines()
+        .rev()
+        .filter(|line| line.starts_with("debug1: "))
+        .find_map(|line| line.split_once("kex: algorithm: "))?;
+    Some(is_post_quantum(name.trim()))
 }
 
-/// What an SSH login failure means for the app.
-fn ssh_failure(err: &openssh::Error) -> DialError {
-    let text = match err {
-        openssh::Error::Connect(err) | openssh::Error::Master(err) => err.to_string(),
-        openssh::Error::Ssh(err) => return DialError::refused(format!("can't run ssh: {err}")),
-        other => other.to_string(),
-    };
-    ssh_reason(&text)
+/// What an SSH login failure means for the app, from the master's log.
+fn ssh_failure(log: &str) -> DialError {
+    let said: Vec<&str> = log
+        .lines()
+        .filter(|line| !line.starts_with("debug"))
+        .collect();
+    let said = said.join("\n");
+    ssh_reason(said.strip_prefix("ssh: ").unwrap_or(&said))
 }
 
 #[cfg(test)]
 mod tests {
+    use std::process::{Child, Command as StdCommand};
+
     use super::*;
-    use crate::tests::TempDir;
+
+    /// What a stock Mac offers, from `/etc/ssh/crypto.conf`'s
+    /// `^ecdh-sha2-nistp256`: a classical exchange before those it has.
+    const APPLE: &str = "ecdh-sha2-nistp256,mlkem768x25519-sha256,sntrup761x25519-sha512,\
+                         curve25519-sha256";
+    /// The same, as MaxHQ asks for it.
+    const FIRST: &str = "mlkem768x25519-sha256,sntrup761x25519-sha512,ecdh-sha2-nistp256,\
+                         curve25519-sha256";
+
+    /// An sshd of the test's own on 127.0.0.1, with a login that uses none
+    /// of your files or the machine's.
+    struct Sshd {
+        /// Short, so its socket paths fit.
+        dir: PathBuf,
+        server: Child,
+        pin: PinnedSsh,
+    }
+
+    impl Drop for Sshd {
+        fn drop(&mut self) {
+            let _ = self.server.kill();
+            let _ = self.server.wait();
+            let _ = std::fs::remove_dir_all(&self.dir);
+        }
+    }
+
+    /// Starts one that takes the key exchanges in `kex`, or all of its own.
+    /// None where there's no sshd that runs without root, or it's too old
+    /// for ML-KEM.
+    async fn sshd(kex: Option<&str>) -> Option<Sshd> {
+        let program = ["/usr/sbin/sshd", "/usr/bin/sshd"]
+            .into_iter()
+            .find(|path| Path::new(path).exists())?;
+        let has = StdCommand::new("ssh").args(["-Q", "kex"]).output().ok()?;
+        if !String::from_utf8_lossy(&has.stdout).contains("mlkem768x25519-sha256") {
+            return None;
+        }
+        let dir = PathBuf::from(format!("/tmp/mhq-{:08x}", fastrand::u32(..)));
+        create_private_dir(&dir).unwrap();
+        for key in ["host", "me"] {
+            let made = StdCommand::new("ssh-keygen")
+                .args(["-q", "-t", "ed25519", "-N", "", "-f"])
+                .arg(dir.join(key))
+                .status();
+            assert!(made.unwrap().success());
+        }
+        let port = std::net::TcpListener::bind("127.0.0.1:0")
+            .and_then(|listener| listener.local_addr())
+            .unwrap()
+            .port();
+        let at = dir.display();
+        let mut config = format!(
+            "Port {port}\nListenAddress 127.0.0.1\nHostKey {at}/host\nPidFile {at}/pid\n\
+             AuthorizedKeysFile {at}/me.pub\nStrictModes no\nUsePAM no\n"
+        );
+        if let Some(kex) = kex {
+            config.push_str(&format!("KexAlgorithms {kex}\n"));
+        }
+        std::fs::write(dir.join("config"), config).unwrap();
+        let host_key = std::fs::read_to_string(dir.join("host.pub")).unwrap();
+        std::fs::write(dir.join("known_hosts"), format!("test {host_key}")).unwrap();
+        let mut server = StdCommand::new(program)
+            .arg("-D")
+            .arg("-f")
+            .arg(dir.join("config"))
+            .arg("-E")
+            .arg(dir.join("sshd.log"))
+            .stdin(std::process::Stdio::null())
+            .spawn()
+            .ok()?;
+        for _ in 0..100 {
+            if tokio::net::TcpStream::connect(("127.0.0.1", port))
+                .await
+                .is_ok()
+            {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+        let user = StdCommand::new("id").arg("-un").output().unwrap().stdout;
+        let pin = PinnedSsh {
+            host: "127.0.0.1".into(),
+            port,
+            user: String::from_utf8(user).unwrap().trim().to_owned(),
+            key_file: dir.join("me"),
+            known_hosts: dir.join("known_hosts"),
+            alias: "test".into(),
+        };
+        if server.try_wait().unwrap().is_some() {
+            let _ = std::fs::remove_dir_all(&dir);
+            return None;
+        }
+        Some(Sshd { dir, server, pin })
+    }
+
+    /// What `ssh -G` would have given, with this `KexAlgorithms` to ask for.
+    fn asking(kex: Option<&str>) -> SshConfig {
+        SshConfig {
+            kex_first: kex.map(str::to_owned),
+            free_log_verbose: true,
+            ..SshConfig::default()
+        }
+    }
+
+    /// Dials `sshd` with `config` and says how the keys were agreed.
+    async fn agreed(sshd: &Sshd, config: Option<&SshConfig>) -> Option<bool> {
+        let masters = Masters::new(Some(sshd.dir.join("c")));
+        let conn = masters.dial("test", config, Some(&sshd.pin), "cat").await;
+        let agreed = conn
+            .unwrap_or_else(|err| panic!("{err:?}"))
+            .rest
+            .post_quantum;
+        masters.close_all().await;
+        let left = std::fs::read_dir(sshd.dir.join("c")).unwrap().count();
+        assert_eq!(left, 0, "the master's folder went");
+        agreed
+    }
+
+    /// With a real ssh and sshd: the link says what they agreed on, and
+    /// Apple's order gives a classical one until MaxHQ asks for its own.
+    #[tokio::test]
+    async fn a_link_says_what_ssh_agreed_on() {
+        let Some(new) = sshd(None).await else {
+            eprintln!("skipped: no sshd with ML-KEM here");
+            return;
+        };
+        assert_eq!(agreed(&new, Some(&asking(Some(APPLE)))).await, Some(false));
+        assert_eq!(agreed(&new, Some(&asking(Some(FIRST)))).await, Some(true));
+        assert_eq!(agreed(&new, None).await, None, "nothing says");
+
+        // A server from before still connects, with what it has.
+        let old = sshd(Some("curve25519-sha256")).await.unwrap();
+        assert_eq!(agreed(&old, Some(&asking(Some(FIRST)))).await, Some(false));
+    }
 
     #[test]
-    fn sshs_own_warning_says_how_the_keys_were_agreed() {
-        let dir = TempDir::new();
-        let control = dir.path().join("master");
-        let log = dir.path().join("log");
-        let warns = SshConfig::parse("hostname devbox\nwarnweakcrypto yes\nloglevel INFO\n");
-        assert_eq!(post_quantum(Some(&warns), &control), None, "no log");
-        std::fs::write(&log, "").unwrap();
-        assert_eq!(post_quantum(Some(&warns), &control), Some(true));
-        std::fs::write(
-            &log,
-            "** WARNING: connection is not using a post-quantum key exchange algorithm.\r\n",
-        )
-        .unwrap();
-        assert_eq!(post_quantum(Some(&warns), &control), Some(false));
+    fn only_a_log_that_names_the_exchange_says_how_it_was_agreed() {
+        let dir = std::env::temp_dir().join(format!("mhq-log-{:08x}", fastrand::u32(..)));
+        create_private_dir(&dir).unwrap();
+        let said = |text: &str| {
+            std::fs::write(dir.join(LOG), text).unwrap();
+            post_quantum(&dir.join("master"))
+        };
+        assert_eq!(post_quantum(&dir.join("master")), None, "no log");
+        // ssh leaves its warning out once anything sets KexAlgorithms, so
+        // silence means nothing.
+        assert_eq!(said(""), None);
+        assert_eq!(
+            said("Warning: Permanently added 'devbox' (ED25519).\r\n"),
+            None
+        );
+        let line = |name: &str| {
+            format!("debug1: kex.c:choose_kex():862 (bin=ssh, pid=1): kex: algorithm: {name}\r\n")
+        };
+        assert_eq!(said(&line("ecdh-sha2-nistp256")), Some(false));
+        assert_eq!(said(&line("mlkem768x25519-sha256")), Some(true));
+        assert_eq!(
+            said(&line("sntrup761x25519-sha512@openssh.com")),
+            Some(true)
+        );
+        let both = line("mlkem768x25519-sha256") + &line("curve25519-sha256");
+        assert_eq!(said(&both), Some(false), "the newest keys count");
+        let _ = std::fs::remove_dir_all(dir);
+    }
 
-        // These don't warn, so a quiet log says nothing.
-        for quiet in [
-            "hostname devbox\nloglevel INFO\n",
-            "hostname devbox\nwarnweakcrypto no\nloglevel INFO\n",
-            "hostname devbox\nwarnweakcrypto yes\nloglevel QUIET\n",
-            "hostname devbox\nwarnweakcrypto yes\nloglevel ERROR\n",
-        ] {
-            let config = SshConfig::parse(quiet);
-            assert_eq!(post_quantum(Some(&config), &control), None, "{quiet}");
-        }
-        assert_eq!(post_quantum(None, &control), None);
+    #[test]
+    fn a_failed_login_says_why_past_the_key_exchange() {
+        let log = "debug1: kex.c:choose_kex():862 (bin=ssh, pid=1): kex: algorithm: x\r\n\
+                   dev@devbox: Permission denied (publickey).\r\n";
+        assert_eq!(ssh_failure(log).reason, "SSH sign-in was refused");
+        let log = "ssh: connect to host devbox port 22: Something new\r\n";
+        assert_eq!(
+            ssh_failure(log).reason,
+            "connect to host devbox port 22: Something new"
+        );
     }
 
     #[test]
@@ -313,23 +580,11 @@ mod tests {
             strict_host_key_checking: Some(value.into()),
             ..SshConfig::default()
         };
-        assert!(matches!(
-            known_hosts(Some(&config("accept-new"))),
-            KnownHosts::Add
-        ));
-        assert!(matches!(
-            known_hosts(Some(&config("no"))),
-            KnownHosts::Accept
-        ));
-        assert!(matches!(
-            known_hosts(Some(&config("ask"))),
-            KnownHosts::Strict
-        ));
-        assert!(matches!(
-            known_hosts(Some(&config("yes"))),
-            KnownHosts::Strict
-        ));
-        assert!(matches!(known_hosts(None), KnownHosts::Strict));
+        assert_eq!(known_hosts(Some(&config("accept-new"))), "accept-new");
+        assert_eq!(known_hosts(Some(&config("no"))), "no");
+        assert_eq!(known_hosts(Some(&config("ask"))), "yes");
+        assert_eq!(known_hosts(Some(&config("yes"))), "yes");
+        assert_eq!(known_hosts(None), "yes");
     }
 
     #[test]

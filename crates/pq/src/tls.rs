@@ -3,8 +3,8 @@
 
 //! `X25519MLKEM768` for rustls on ring, which has no ML-KEM of its own. The
 //! X25519 half is ring's, the ML-KEM half is the `ml-kem` crate russh uses,
-//! and the shares and the secret are joined as TLS 1.3 lays them out in
-//! draft-ietf-tls-ecdhe-mlkem: ML-KEM's part first, then X25519's.
+//! and the shares and the secret are joined as RFC 10024 lays them out:
+//! ML-KEM's part first, then X25519's.
 //!
 //! A client also offers the X25519 half alone, at no extra cost, so a peer
 //! without ML-KEM answers in the same round trip.
@@ -38,11 +38,21 @@ pub fn provider() -> CryptoProvider {
 }
 
 /// Makes [`provider`] the process's own, for reqwest, which is built
-/// without one. One installed before stays.
+/// without one. The first one installed stays, so the apps call this before
+/// anything else can bring its own.
 pub fn install() {
     if CryptoProvider::get_default().is_none() {
+        // Another thread may have just done the same.
         let _ = provider().install_default();
     }
+    debug_assert!(is_default(), "another TLS provider was installed first");
+}
+
+/// Whether the process's own TLS crypto tries [`X25519MLKEM768`] first.
+fn is_default() -> bool {
+    CryptoProvider::get_default()
+        .and_then(|provider| provider.kx_groups.first())
+        .is_some_and(|group| is_post_quantum(group.name()))
 }
 
 /// Whether the keys of a connection that agreed on `group` hold against a

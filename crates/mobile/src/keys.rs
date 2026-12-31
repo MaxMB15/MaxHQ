@@ -77,6 +77,34 @@ pub fn push_hybrid(private: &[u8; 32]) -> String {
     STANDARD.encode(maxhq_pq::seal::public(private))
 }
 
+/// The public half of the phone's X-Wing key as [`push_hybrid`] gives it,
+/// from `store`, made there the first time. None when this phone doesn't
+/// open such a seal, or couldn't keep a new key, so it never gave one out.
+///
+/// An error means there may be a key that didn't read this once. The caller
+/// tries again rather than say there's none, since a device then drops the
+/// one it has.
+pub fn push_hybrid_in(store: &dyn KeyStore) -> Result<Option<String>, String> {
+    if !opens_hybrid() {
+        return Ok(None);
+    }
+    if let Some(kept) = store.load(Key::PushHybrid)?
+        && let Ok(seed) = <&[u8; 32]>::try_from(kept.as_slice())
+    {
+        return Ok(Some(push_hybrid(seed)));
+    }
+    // One of another size is no key, so a new one takes its place.
+    let mut seed = Zeroizing::new([0u8; 32]);
+    let made = getrandom::fill(seed.as_mut_slice())
+        .map_err(|error| error.to_string())
+        .and_then(|()| store.save(Key::PushHybrid, seed.as_slice()));
+    if let Err(error) = made {
+        tracing::warn!(%error, "couldn't make the phone's post-quantum push key");
+        return Ok(None);
+    }
+    Ok(Some(push_hybrid(&seed)))
+}
+
 /// Whether what opens a push on this phone can open one sealed to
 /// [`push_hybrid`]. The iPhone's extension uses CryptoKit, which has X-Wing
 /// from iOS 26. Android's push service asks this core.
@@ -141,6 +169,17 @@ mod tests {
         store.save(Key::Token(devbox), b"secret-1 cut sho").unwrap();
         let error = token(&store, devbox).unwrap_err();
         assert!(!error.contains("secret"), "{error}");
+    }
+
+    #[test]
+    fn the_post_quantum_push_key_is_made_once_and_a_broken_one_replaced() {
+        let store = MemoryStore::default();
+        let first = push_hybrid_in(&store).unwrap().unwrap();
+        assert_eq!(push_hybrid_in(&store).unwrap().unwrap(), first);
+        let kept = store.load(Key::PushHybrid).unwrap().unwrap();
+        assert_eq!(push_hybrid(&kept.as_slice().try_into().unwrap()), first);
+        store.save(Key::PushHybrid, b"cut").unwrap();
+        assert_ne!(push_hybrid_in(&store).unwrap().unwrap(), first);
     }
 
     /// The public key matches the one maxd's push vectors seal to.

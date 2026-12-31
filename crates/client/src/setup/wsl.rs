@@ -62,6 +62,7 @@ impl<'a, R: Run> Setup<'a, R> {
             host,
             wsl: Some(distro.to_owned()),
             trust: Vec::new(),
+            kex: Vec::new(),
             app_key: None,
         })
     }

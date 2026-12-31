@@ -117,7 +117,7 @@ The first check, This Mac's network, says whether your computer is online. While
 
 A device you reach only through Tailscale needs Tailscale on your computer. The sidebar marks those devices. Add a route under Routes to reach one without it.
 
-Hover the connection dot for how MaxHQ reaches the device, and since when. Encryption there says Post-quantum when the two ends agreed on their keys in a way a quantum computer couldn't undo from a recording, and Standard when they didn't. Standard usually means the device's OpenSSH is older than 9.0, so update it there. The line is missing when your computer's ssh doesn't say, as versions before 10.1 don't, and for the computer the app runs on.
+Hover the connection dot for how MaxHQ reaches the device, and since when. Encryption there says Post-quantum when the two ends agreed on their keys in a way a quantum computer couldn't undo from a recording, and Standard when they didn't. Standard usually means the device's OpenSSH is too old, so update it there: it takes 9.0 or later, or 9.9 when you connect from a phone or a Windows PC. It can also mean your `~/.ssh/config` sets `KexAlgorithms`, since MaxHQ keeps your order. The line is missing when your computer's ssh can't say, as versions before 8.5 can't, and for the computer the app runs on.
 
 In Settings, a device that doesn't answer says so at the top, with when it last answered, Show device and Try now. Its cards show its last settings, and you can change them once it's back.
 

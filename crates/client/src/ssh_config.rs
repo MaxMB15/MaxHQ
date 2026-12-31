@@ -11,6 +11,8 @@
 #[cfg(feature = "system-ssh")]
 use std::io;
 #[cfg(feature = "system-ssh")]
+use std::path::Path;
+#[cfg(feature = "system-ssh")]
 use std::time::Duration;
 
 #[cfg(feature = "system-ssh")]
@@ -59,12 +61,22 @@ pub(crate) struct SshConfig {
     /// `IdentitiesOnly`: offer only the keys the identity files name.
     #[cfg_attr(not(any(windows, feature = "russh")), allow(dead_code))]
     pub identities_only: bool,
-    /// Whether this ssh warns about weak crypto, as 10.1 and later do
-    /// unless `WarnWeakCrypto` says not to. An older one prints no such
-    /// option.
-    pub warn_weak_crypto: bool,
-    /// `LogLevel`, as `ssh -G` prints it.
-    pub log_level: Option<String>,
+    /// The `KexAlgorithms` ssh would offer, in order.
+    pub kex: Vec<String>,
+    /// The `KexAlgorithms` MaxHQ's own logins ask for instead, which start
+    /// with the post-quantum ones. Unset when `kex` already does, when you
+    /// chose the order, or when this ssh has none to put first.
+    pub kex_first: Option<String>,
+    /// Whether this ssh has `LogVerbose` and nothing sets it, as 8.5 and
+    /// later print. With it, ssh names the key exchange it agreed on.
+    pub free_log_verbose: bool,
+}
+
+/// Whether the SSH key exchange `name` stands up to a quantum computer that
+/// opens a recording later: ML-KEM's hybrids, and OpenSSH's first one.
+#[cfg(feature = "system-ssh")]
+pub(crate) fn is_post_quantum(name: &str) -> bool {
+    name.starts_with("mlkem") || name.starts_with("sntrup761")
 }
 
 impl SshConfig {
@@ -83,6 +95,10 @@ impl SshConfig {
                 // `none` here says to use no agent, which isn't the same as
                 // leaving it out.
                 config.identity_agent = Some(value.to_owned());
+                continue;
+            }
+            if key == "logverbose" {
+                config.free_log_verbose = value.eq_ignore_ascii_case("none");
                 continue;
             }
             if value.is_empty() || value.eq_ignore_ascii_case("none") {
@@ -110,8 +126,7 @@ impl SshConfig {
                     config.global_known_hosts_files = known_hosts_files(value);
                 }
                 "identityfile" => config.identity_files.push(value.to_owned()),
-                "warnweakcrypto" => config.warn_weak_crypto = value.eq_ignore_ascii_case("yes"),
-                "loglevel" => config.log_level = Some(value.to_ascii_lowercase()),
+                "kexalgorithms" => config.kex = value.split(',').map(str::to_owned).collect(),
                 "identitiesonly" => config.identities_only = value.eq_ignore_ascii_case("yes"),
                 _ => {}
             }
@@ -127,14 +142,6 @@ impl SshConfig {
             self.strict_host_key_checking.as_deref(),
             Some("accept-new" | "false" | "no" | "off")
         )
-    }
-
-    /// Whether ssh logs a warning when a connection's key exchange isn't
-    /// post-quantum.
-    #[cfg(all(unix, feature = "system-ssh"))]
-    pub fn warns_of_weak_kex(&self) -> bool {
-        let level = self.log_level.as_deref().unwrap_or("info");
-        self.warn_weak_crypto && !matches!(level, "quiet" | "fatal" | "error")
     }
 
     /// The hosts the route passes through before this one, nearest first:
@@ -195,24 +202,90 @@ pub(crate) async fn resolve_with(run: &impl Run, destination: &str) -> io::Resul
             "not an SSH destination",
         ));
     }
+    let mut config = read(run, &[], destination).await?;
+    let yours = std::env::home_dir()
+        .map(|home| home.join(".ssh").join("config"))
+        .filter(|file| file.exists());
+    config.kex_first = kex_first(run, destination, &config.kex, yours.as_deref()).await;
+    Ok(config)
+}
+
+/// Runs `ssh -G` for a destination, with `options` before the rest.
+#[cfg(feature = "system-ssh")]
+async fn read(run: &impl Run, options: &[&str], destination: &str) -> io::Result<SshConfig> {
     let (host, port) = split_hop(destination);
-    let mut args = vec!["-G".to_owned()];
+    let mut args: Vec<String> = options.iter().map(|&option| option.to_owned()).collect();
+    args.push("-G".to_owned());
     if let Some(port) = port {
         args.extend(["-p".to_owned(), port.to_string()]);
     }
     args.push("--".to_owned());
     args.push(host);
-    let output = tokio::time::timeout(RESOLVE_TIMEOUT, run.run("ssh", args, None))
-        .await
-        .map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "ssh -G took too long"))??;
-    if !output.ok {
-        return Err(io::Error::other("ssh -G failed"));
-    }
-    let config = SshConfig::parse(&output.stdout);
+    let output = ssh(run, args).await?;
+    let config = SshConfig::parse(&output);
     if config.host_name.is_empty() {
         return Err(io::Error::other("ssh -G printed no host name"));
     }
     Ok(config)
+}
+
+/// What `ssh` prints, for an option that connects nowhere.
+#[cfg(feature = "system-ssh")]
+async fn ssh(run: &impl Run, args: Vec<String>) -> io::Result<String> {
+    let output = tokio::time::timeout(RESOLVE_TIMEOUT, run.run("ssh", args, None))
+        .await
+        .map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "ssh took too long"))??;
+    if !output.ok {
+        return Err(io::Error::other("ssh failed"));
+    }
+    Ok(output.stdout)
+}
+
+/// The `KexAlgorithms` that put the post-quantum key exchanges in front of
+/// `kex`, the ones ssh would offer `destination`, and keep the others behind
+/// them for a server that has none. macOS sets an order of its own in
+/// `/etc/ssh`, with a classical exchange first, so its ssh never gets to the
+/// ones it has.
+///
+/// None when they come first anyway, or when any of this can't be told. An
+/// order in your own config at `yours` stands. So does a machine's list that
+/// leaves them all out, as one for FIPS does: only a list nobody set gets
+/// one added, from those `ssh -Q kex` has.
+#[cfg(feature = "system-ssh")]
+async fn kex_first(
+    run: &impl Run,
+    destination: &str,
+    kex: &[String],
+    yours: Option<&Path>,
+) -> Option<String> {
+    if kex.first().is_none_or(|first| is_post_quantum(first)) {
+        return None;
+    }
+    let built_in = read(run, &["-F", "none"], destination).await.ok()?.kex;
+    if let Some(yours) = yours {
+        let yours = read(run, &["-F", yours.to_str()?], destination)
+            .await
+            .ok()?;
+        if yours.kex != built_in {
+            return None;
+        }
+    }
+    let (mut first, rest): (Vec<_>, Vec<_>) =
+        kex.iter().cloned().partition(|name| is_post_quantum(name));
+    if first.is_empty() && kex == built_in {
+        let has = ssh(run, vec!["-Q".to_owned(), "kex".to_owned()])
+            .await
+            .ok()?;
+        first.extend(
+            has.lines()
+                .map(str::trim)
+                .filter(|name| is_post_quantum(name))
+                .map(str::to_owned),
+        );
+        // It lists the newest last.
+        first.reverse();
+    }
+    (!first.is_empty()).then(|| [first, rest].concat().join(","))
 }
 
 /// The files in a `userknownhostsfile` line. `ssh -G` prints each one
@@ -771,6 +844,103 @@ connecttimeout none
                 stderr: String::new(),
             })
         }
+    }
+
+    /// An ssh whose built-in order, order with your config alone and order
+    /// with everything are these, and that has the exchanges in `has`.
+    struct Orders {
+        built_in: &'static str,
+        yours: &'static str,
+        has: &'static str,
+    }
+
+    impl Run for Orders {
+        async fn run(
+            &self,
+            program: &str,
+            args: Vec<String>,
+            _stdin: Option<Vec<u8>>,
+        ) -> io::Result<crate::setup::Output> {
+            assert_eq!(program, "ssh");
+            let args: Vec<&str> = args.iter().map(String::as_str).collect();
+            let kex = match args.as_slice() {
+                ["-F", "none", "-G", "-p", "22", "--", "dev@devbox"] => self.built_in,
+                ["-F", "/home/dev/.ssh/config", "-G", "-p", "22", "--", "dev@devbox"] => self.yours,
+                ["-Q", "kex"] => {
+                    return Ok(crate::setup::Output {
+                        ok: true,
+                        stdout: self.has.replace(',', "\n"),
+                        stderr: String::new(),
+                    })
+                }
+                _ => panic!("{args:?}"),
+            };
+            Ok(crate::setup::Output {
+                ok: !kex.is_empty(),
+                stdout: format!("hostname devbox\nkexalgorithms {kex}\n"),
+                stderr: String::new(),
+            })
+        }
+    }
+
+    /// What MaxHQ asks for when ssh would offer `offers`.
+    async fn asked(offers: &str, ssh: Orders) -> Option<String> {
+        let config = SshConfig::parse(&format!("hostname devbox\nkexalgorithms {offers}\n"));
+        let yours = Path::new("/home/dev/.ssh/config");
+        kex_first(&ssh, "dev@devbox:22", &config.kex, Some(yours)).await
+    }
+
+    const NEW: &str =
+        "mlkem768x25519-sha256,sntrup761x25519-sha512,curve25519-sha256,ecdh-sha2-nistp256";
+    const OLD: &str = "curve25519-sha256,ecdh-sha2-nistp256";
+    const HAS: &str = "ecdh-sha2-nistp256,curve25519-sha256,sntrup761x25519-sha512@openssh.com";
+
+    /// macOS's `KexAlgorithms ^ecdh-sha2-nistp256`, which puts that one in
+    /// front of ssh's own.
+    #[tokio::test]
+    async fn the_post_quantum_exchanges_go_before_the_one_apple_puts_first() {
+        let apple =
+            "ecdh-sha2-nistp256,mlkem768x25519-sha256,sntrup761x25519-sha512,curve25519-sha256";
+        let ssh = |yours| Orders {
+            built_in: NEW,
+            yours,
+            has: HAS,
+        };
+        assert_eq!(
+            asked(apple, ssh(NEW)).await.unwrap(),
+            "mlkem768x25519-sha256,sntrup761x25519-sha512,ecdh-sha2-nistp256,curve25519-sha256"
+        );
+        // An order in your own config stands, and so does one that can't be read.
+        assert_eq!(asked(apple, ssh(apple)).await, None);
+        assert_eq!(asked(apple, ssh("")).await, None);
+        // ssh's own order needs nothing.
+        assert_eq!(asked(NEW, ssh(NEW)).await, None);
+        assert_eq!(asked("", ssh(NEW)).await, None);
+    }
+
+    #[tokio::test]
+    async fn an_older_ssh_gets_the_ones_it_has_but_leaves_out() {
+        let ssh = |has| Orders {
+            built_in: OLD,
+            yours: OLD,
+            has,
+        };
+        assert_eq!(
+            asked(OLD, ssh(HAS)).await.unwrap(),
+            format!("sntrup761x25519-sha512@openssh.com,{OLD}")
+        );
+        assert_eq!(asked(OLD, ssh(OLD)).await, None, "it has none");
+        // A list the machine sets without them, as for FIPS, stays as it is.
+        assert_eq!(asked("ecdh-sha2-nistp256", ssh(HAS)).await, None);
+    }
+
+    #[test]
+    fn a_log_verbose_of_your_own_isnt_replaced() {
+        let free =
+            |line: &str| SshConfig::parse(&format!("hostname devbox\n{line}")).free_log_verbose;
+        assert!(free("logverbose none\n"));
+        assert!(!free("logverbose packet.c:*:*\n"));
+        assert!(!free(""), "an ssh without it");
     }
 
     #[tokio::test]

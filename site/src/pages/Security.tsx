@@ -261,7 +261,7 @@ export const Security = () => {
 							{
 								title: t("Connections"),
 								body: t(
-									"A device's network access, HTTPS and MaxHQ's own SSH do this by default where the other end can. Your computer's ssh does it itself from OpenSSH 9.0 on, when the device's is as new."
+									"A device's network access, HTTPS and MaxHQ's SSH do this by default where the other end can. A device needs OpenSSH 9.0 or later, or 9.9 for a phone or a Windows PC. Other programs' ssh on a Mac, such as an editor's, keeps Apple's order, which starts with a classical exchange."
 								),
 							},
 							{

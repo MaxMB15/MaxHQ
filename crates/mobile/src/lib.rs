@@ -39,8 +39,7 @@ use serde_json::Value;
 #[cfg(any(target_os = "ios", target_os = "macos"))]
 pub use crate::keys::Keychain;
 pub use crate::keys::{
-    forget_token, push_hybrid, push_public, save_token, seed, token, Key, KeyStore, MemoryStore,
-    Token,
+    forget_token, push_public, save_token, seed, token, Key, KeyStore, MemoryStore, Token,
 };
 pub use crate::phone::{Core, PairedDevice, PairedMac, PhoneKey};
 
@@ -908,6 +907,54 @@ mod tests {
         );
     }
 
+    /// A Keychain whose post-quantum push key doesn't read for a while.
+    #[derive(Default)]
+    struct Stuck {
+        kept: MemoryStore,
+        stuck: std::sync::atomic::AtomicBool,
+    }
+
+    impl KeyStore for Stuck {
+        fn load(&self, key: Key) -> Result<Option<zeroize::Zeroizing<Vec<u8>>>, String> {
+            if key == Key::PushHybrid && self.stuck.load(std::sync::atomic::Ordering::SeqCst) {
+                return Err("The Keychain is busy".to_owned());
+            }
+            self.kept.load(key)
+        }
+
+        fn save(&self, key: Key, bytes: &[u8]) -> Result<(), String> {
+            self.kept.save(key, bytes)
+        }
+
+        fn forget(&self, key: Key) -> Result<(), String> {
+            self.kept.forget(key)
+        }
+    }
+
+    /// A device drops the post-quantum key it has when a token comes without
+    /// one, so the token waits until the key reads.
+    #[test]
+    fn a_push_token_waits_for_a_key_that_didnt_read() {
+        let data = Data::new();
+        let store = Arc::new(Stuck::default());
+        store.stuck.store(true, std::sync::atomic::Ordering::SeqCst);
+        let core = data.open(store.clone());
+        core.push_token(serde_json::from_value(token()).unwrap());
+        assert!(core.push_token_waits());
+        store
+            .stuck
+            .store(false, std::sync::atomic::Ordering::SeqCst);
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        while core.push_token_waits() {
+            assert!(
+                std::time::Instant::now() < until,
+                "it went once the key read"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        assert!(store.kept.load(Key::PushHybrid).unwrap().is_some());
+    }
+
     #[test]
     fn the_phone_has_a_push_key_and_reads_a_code_before_dialing() {
         let data = Data::new();
@@ -915,11 +962,6 @@ mod tests {
         let core = data.open(Arc::clone(&store));
         let push = seed(&*store, Key::Push).unwrap();
         assert_eq!(core.key().push_public, push_public(&push));
-        // Its post-quantum key goes to every device with the token.
-        let seed = seed(&*store, Key::PushHybrid).unwrap();
-        assert_ne!(*seed, *push);
-        let given = core.with_push_key(serde_json::from_value(token()).unwrap());
-        assert_eq!(given.hybrid_public, Some(push_hybrid(&seed)));
         let wrong = futures_lite(core.pair("https://example.com", "iPhone")).unwrap_err();
         assert_eq!(
             wrong,
