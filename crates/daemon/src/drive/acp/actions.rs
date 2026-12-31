@@ -54,6 +54,7 @@ impl AcpSession {
                 refs,
                 attachments,
                 mode,
+                ..
             } => {
                 if agent != self.lead {
                     let reason = format!("A {} sub-agent can't take messages.", self.flavor.name());

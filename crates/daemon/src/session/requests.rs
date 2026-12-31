@@ -1380,6 +1380,7 @@ impl Manager {
                 refs: message.refs,
                 attachments: message.attachments,
                 mode: SendMode::Queue,
+                named: false,
             },
         ));
     }
@@ -1719,6 +1720,7 @@ impl Manager {
                 refs: message.refs,
                 attachments: message.attachments,
                 mode: SendMode::Steer,
+                named: false,
             },
         ));
     }
@@ -1750,6 +1752,7 @@ impl Manager {
                 refs: message.refs,
                 attachments: message.attachments,
                 mode,
+                named: false,
             },
         ));
     }

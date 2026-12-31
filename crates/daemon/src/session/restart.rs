@@ -387,6 +387,7 @@ impl Manager {
                     refs: Vec::new(),
                     attachments: Vec::new(),
                     mode: SendMode::Steer,
+                    named: false,
                 },
             ));
         }

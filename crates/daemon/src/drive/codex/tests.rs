@@ -36,8 +36,8 @@ use super::locals::Locals;
 use super::rpc::Ids;
 use super::{items, launch, login_launch, set_program, CodexServer};
 use crate::drive::{
-    Action, AttentionChange, ChildExit, Driver, Effects, FolderTrust, Framing, HeldLine, Login,
-    LoginAuth, Message, Place, PlaceHost, Staged,
+    message_name, Action, AttentionChange, ChildExit, Driver, Effects, FolderTrust, Framing,
+    HeldLine, Login, LoginAuth, Message, Place, PlaceHost, Staged,
 };
 use crate::testing::TempDir;
 
@@ -167,7 +167,17 @@ fn send(key: IdempotencyKey, text: &str, mode: SendMode) -> Action {
         refs: Vec::new(),
         attachments: Vec::new(),
         mode,
+        named: false,
     }
+}
+
+/// The message `text` under `key`, `named` after it or not.
+fn send_named(key: IdempotencyKey, text: &str, named: bool) -> Action {
+    let mut action = send(key, text, SendMode::Queue);
+    if let Action::Send { named: said, .. } = &mut action {
+        *said = named;
+    }
+    action
 }
 
 /// A driver fed one line at a time, with what it did since the last look.
@@ -2077,6 +2087,16 @@ fn a_steer_names_the_turn_and_an_interrupt_stops_it() {
         panic!("not a command");
     };
     assert!(background);
+    // A move would end it, whatever call to MaxHQ's tools is open on the
+    // app-server too.
+    let call = json!({ "method": "item/tool/call", "id": 90, "params": {
+                       "threadId": THREAD, "turnId": TURN_STEER, "callId": "c-90",
+                       "namespace": "maxhq", "tool": "list_targets", "arguments": {} } });
+    run.feed(&call.to_string());
+    assert_eq!(run.server.tool_calls.len(), 1);
+    let keeper = run.server.keeper(agent()).expect("the sleep runs");
+    assert!(keeper.is_work(), "{keeper:?}");
+    run.server.tool_calls.clear();
     assert!(matches!(
         agent_update(&fx, agent()).activity,
         Activity::IdleCacheWarm { .. }
@@ -2101,6 +2121,28 @@ fn a_steer_names_the_turn_and_an_interrupt_stops_it() {
     let fx = run.take();
     let turn = sent_once(&fx, "turn/start");
     assert_eq!(turn["params"]["input"][0]["text"], "maxhq test: one more");
+}
+
+#[test]
+fn only_a_message_said_to_be_is_named_after_its_key() {
+    // A key can come again after a restart, as one a model makes up.
+    let sent_as = |named| {
+        let mut run = Run::started(None);
+        run.feed_all(&fixture("turn-image.jsonl")[2..]);
+        run.take();
+        run.act(send_named(key(5), "again", named));
+        let fx = run.take();
+        let turn = sent_once(&fx, "turn/start");
+        let name = &turn["params"]["clientUserMessageId"];
+        name.as_str().expect("it has a name").to_owned()
+    };
+    let after = message_name(Some(key(5)));
+    assert_eq!(
+        [sent_as(true), sent_as(true)],
+        [after.clone(), after.clone()]
+    );
+    let (one, other) = (sent_as(false), sent_as(false));
+    assert!(one != after && other != after && one != other);
 }
 
 #[test]
@@ -2348,9 +2390,6 @@ fn a_usage_limit_waits_for_the_reset() {
     let fx = run.take();
     let turn = sent_once(&fx, "turn/start");
     assert_eq!(turn["params"]["input"][0]["text"], "after the reset");
-    // It's named after its action, so a restarted `maxd` knows it again.
-    let named = turn["params"]["clientUserMessageId"].as_str();
-    assert_eq!(named, Some(key(5).to_string().as_str()));
     let ended = last(&fx, &format!("codex:error:{TURN_COMMAND}"));
     assert_eq!(ended.status, ItemStatus::Completed);
     assert!(ended.completed_at.is_some());
@@ -2580,6 +2619,7 @@ fn send_to(to: AgentId, n: u128, text: &str) -> Action {
             refs,
             attachments,
             mode,
+            named: false,
         },
         action => action,
     }

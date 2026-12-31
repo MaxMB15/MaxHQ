@@ -43,8 +43,8 @@ use serde_json::{json, Value};
 
 use super::{wire, ClaudeSession};
 use crate::drive::{
-    Action, AttentionChange, ChildExit, Driver, Effects, HeldLine, Job, Login, LoginAuth, Place,
-    PlaceHost, Staged, ToolDone, ToolResult, Write,
+    message_name, Action, AttentionChange, ChildExit, Driver, Effects, HeldLine, Job, Login,
+    LoginAuth, Place, PlaceHost, Staged, ToolDone, ToolResult, Write,
 };
 use crate::testing::TempDir;
 
@@ -305,6 +305,7 @@ fn send(name: &str, agent: AgentId, text: &str, mode: SendMode) -> Action {
         refs: Vec::new(),
         attachments: Vec::new(),
         mode,
+        named: false,
     }
 }
 
@@ -988,6 +989,7 @@ impl Run {
                     refs: Vec::new(),
                     attachments,
                     mode,
+                    named: false,
                 })
             }
             other => panic!("record {at} writes {other:?}"),

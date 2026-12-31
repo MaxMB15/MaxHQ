@@ -723,6 +723,8 @@ impl ReadGate {
 struct Script {
     /// What the drivers were asked to do, in order.
     log: Vec<String>,
+    /// The keys of the messages a CLI's copy is named after.
+    named: Vec<IdempotencyKey>,
     /// The pills each message a driver sent carried, by agent.
     sent_refs: Vec<(AgentId, Vec<maxhq_protocol::context::InlineRef>)>,
     /// Each agent whose timeline a driver heard was open, or no longer.
@@ -778,6 +780,11 @@ impl FakeVendors {
     /// What the drivers were asked to do, in order.
     pub fn log(&self) -> Vec<String> {
         lock(&self.state).log.clone()
+    }
+
+    /// The keys of the messages a CLI's copy is named after, in order.
+    pub fn named(&self) -> Vec<IdempotencyKey> {
+        lock(&self.state).named.clone()
     }
 
     /// The pills each message a driver sent carried, by agent, in order.
@@ -1321,9 +1328,13 @@ impl Driver for Scripted {
                 text,
                 refs,
                 attachments,
+                named,
                 ..
             } => {
                 self.log(format!("send {text}"));
+                if named {
+                    lock(&self.state).named.push(key);
+                }
                 lock(&self.state).sent_refs.push((agent, refs));
                 let paths: Vec<String> = attachments
                     .iter()

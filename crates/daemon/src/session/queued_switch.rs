@@ -36,7 +36,7 @@ use super::requests::{Ask, MOVING, OUTSIDE};
 use super::routing::{Line, Routed};
 use super::vendors::{takes_effort, takes_model_mid_turn};
 use super::{is_queued, refused, Manager};
-use crate::drive::{Action, ActionKey, Message};
+use crate::drive::{message_name, Action, ActionKey, Message};
 
 /// What the ID of a message starts with that waits for a switch.
 const FOR_SWITCH: &str = "maxhq-switch-";
@@ -258,7 +258,7 @@ impl Going {
         }
         for named in ["claude:", "codex:local:"] {
             if let Some(name) = item.id.0.strip_prefix(named) {
-                return name == self.key.to_string();
+                return name == message_name(Some(self.key));
             }
         }
         // History can keep whole seconds.

@@ -384,6 +384,11 @@ pub enum Action {
         attachments: Vec<Staged>,
         /// What to do when the agent is busy.
         mode: SendMode,
+        /// Whether the CLI's copy is named after `key`, as
+        /// [`message_name`] says, so a restarted `maxd` knows it again.
+        /// Only for a key nobody used before: a CLI skips a message whose
+        /// name it has seen.
+        named: bool,
     },
     /// Takes back a queued message.
     CancelQueued {
@@ -460,6 +465,15 @@ pub enum Action {
         /// The agent to stop.
         agent: AgentId,
     },
+}
+
+/// The name a CLI keeps a message under: that of the action with the key
+/// `after`, or a new one. This is the one place that says so, for the
+/// drivers that send one and for `maxd` as it looks for it after a restart.
+pub fn message_name(after: Option<IdempotencyKey>) -> String {
+    after
+        .map_or_else(uuid::Uuid::now_v7, |key| key.0)
+        .to_string()
 }
 
 /// The client's key on any action.

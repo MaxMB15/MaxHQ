@@ -31,10 +31,6 @@ impl CodexServer {
         if self.phase != Phase::Ready || lead.is_none_or(|lead| lead.stopped) {
             return Some(Keeper::waiting("its thread isn't loaded"));
         }
-        if !self.tool_calls.is_empty() {
-            // It may be another thread's: a turn of this one shows as one.
-            return Some(Keeper::waiting("a call to MaxHQ's tools runs"));
-        }
         let ids: Vec<&str> = family.iter().map(|thread| thread.id.as_str()).collect();
         if (self.prompts.values()).any(|prompt| ids.contains(&prompt.thread.as_str())) {
             return kept(CliKeeper::Prompt, "a prompt waits on you");
@@ -44,6 +40,10 @@ impl CodexServer {
                 true => kept(CliKeeper::Turn, "a turn, message or command is under way"),
                 false => kept(CliKeeper::SubAgent, "a sub-agent of its runs"),
             };
+        }
+        if !self.tool_calls.is_empty() {
+            // It's another thread's, or it would show as a turn above.
+            return Some(Keeper::waiting("a call to MaxHQ's tools runs"));
         }
         if family.iter().any(|thread| !idle(thread)) {
             return Some(Keeper::waiting("it waits out a usage limit"));

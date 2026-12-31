@@ -698,6 +698,7 @@ fn what_comes_while_the_transcript_is_read_waits_for_it_in_order() {
         refs: Vec::new(),
         attachments: Vec::new(),
         mode: SendMode::Queue,
+        named: false,
     };
     let fx = run.act(later);
     assert!(fx.results.is_empty(), "{:?}", fx.results);
