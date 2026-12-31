@@ -67,7 +67,9 @@ impl Tree {
 
     fn git(&self, args: &[&str]) {
         let mut command = Command::new("git");
-        command.arg("-C").arg(self.root()).args(args);
+        // Git for Windows checks files out with other line endings.
+        command.args(["-c", "core.autocrlf=false", "-C"]);
+        command.arg(self.root()).args(args);
         for (name, _) in std::env::vars_os() {
             if name.to_string_lossy().starts_with("GIT_") {
                 command.env_remove(name);
@@ -906,7 +908,7 @@ fn an_ask_never_lands_in_another_checkout_than_the_one_that_was_opened() {
     // A folder in no checkout that becomes one, and one around it.
     let bare = TempDir::new();
     let above = maxhq_core::fs_ext::canonicalize(bare.path()).unwrap();
-    let folder = above.join("plain/inside");
+    let folder = above.join("plain").join("inside");
     fs::create_dir_all(&folder).unwrap();
     let here = |top: &Path| run(&folder, top.to_str(), list(), &bare_home());
     assert!(here(&folder).is_ok());
