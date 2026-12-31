@@ -21,14 +21,17 @@
 use std::cell::RefCell;
 use std::collections::BTreeSet;
 use std::ffi::OsStr;
-use std::fs::File;
+use std::fs::{self, File};
 use std::io::{self, ErrorKind, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::LazyLock;
+use std::time::Duration;
 
 use maxhq_os::fsmode;
 use maxhq_protocol::rewind::RewindLeftWhy as Left;
 use maxhq_transfer::beneath::{self, Dir};
 use serde::{Deserialize, Serialize};
+use tracing::warn;
 
 use super::object::{Id, ObjectKind};
 use super::take::MAX_FILE;
@@ -85,21 +88,141 @@ pub(super) struct Writer<'a> {
 }
 
 /// Puts `bytes` in the file at `path`, which has to hold `was` until the very
-/// moment they go in, or nothing for a new file. It's for the editor.
+/// moment they go in, or nothing for a new file. It's for the editor. While
+/// it's underway a note of it is in the folder `notes`, for [`mend_yours`].
 pub(crate) fn put(
     root: &Path,
     path: &RelPath,
     was: Option<&Contents>,
     bytes: &[u8],
+    notes: Option<&Path>,
 ) -> Result<(), Left> {
     // A name of its own, so what an earlier one had to leave is in no one's
     // way.
     let id = uuid::Uuid::now_v7().simple().to_string();
-    let writer = Writer {
-        by_you: true,
-        ..Writer::open(root, &id[24..], &|_, _| false).map_err(failed)?
+    let writer = Writer::yours(root, &id[24..]).map_err(failed)?;
+    put_noted(&writer, root, path, was, bytes, notes)
+}
+
+/// [`put`] with `writer`.
+pub(super) fn put_noted(
+    writer: &Writer<'_>,
+    root: &Path,
+    path: &RelPath,
+    was: Option<&Contents>,
+    bytes: &[u8],
+    notes: Option<&Path>,
+) -> Result<(), Left> {
+    let noted = Noted {
+        root: root.to_owned(),
+        path: path.clone(),
+        was: was.map(Holds::of),
+        now: Holds {
+            kind: was.map_or(Kind::File, |was| was.kind),
+            id: Id::of(ObjectKind::Blob, bytes),
+        },
+        id: writer.id.to_owned(),
     };
-    writer.put(path, was, bytes)
+    // Without a note the save is as good, but nobody clears up after a stop.
+    let note = notes.and_then(|notes| match noted.write(notes) {
+        Ok(note) => Some(note),
+        Err(err) => {
+            warn!(%err, "couldn't note a save");
+            None
+        }
+    });
+    let result = writer.change(&Change {
+        path,
+        was: noted.was,
+        now: Some((noted.now, bytes)),
+        mode: None,
+    });
+    // What the disk kept it from clearing up waits for the next start.
+    let done = match &result {
+        Ok(()) | Err(Left::Changed | Left::Kept { .. }) => true,
+        Err(_) => writer.is_clear(path),
+    };
+    if done && let Some(note) = note {
+        let _ = fs::remove_file(note);
+    }
+    result
+}
+
+/// A save of yours that's underway.
+#[derive(Serialize, Deserialize)]
+struct Noted {
+    root: PathBuf,
+    path: RelPath,
+    was: Option<Holds>,
+    now: Holds,
+    /// The writer's, which is in the names beside the file.
+    id: String,
+}
+
+/// What this process's notes begin with, as theirs may still be underway.
+static RUN: LazyLock<String> = LazyLock::new(|| uuid::Uuid::now_v7().simple().to_string());
+
+/// How long a note waits for a checkout that isn't there, such as on a disk
+/// you took out.
+const NOTED_FOR: Duration = Duration::from_secs(7 * 24 * 60 * 60);
+
+impl Noted {
+    /// Writes it down in the folder `notes`, and gives where.
+    fn write(&self, notes: &Path) -> io::Result<PathBuf> {
+        let bytes = serde_json::to_vec(self)?;
+        let path = notes.join(format!("{}-{}.json", *RUN, self.id));
+        let open = || File::create_new(&path);
+        let mut file = match open() {
+            Err(err) if err.kind() == ErrorKind::NotFound => {
+                fsmode::private_dir_all(notes)?;
+                open()?
+            }
+            opened => opened?,
+        };
+        file.write_all(&bytes)?;
+        beneath::flush(&file)?;
+        Ok(path)
+    }
+
+    /// Clears up beside the file. Fails when the checkout isn't there.
+    fn mend(&self) -> io::Result<()> {
+        let writer = Writer::yours(&self.root, &self.id)?;
+        if let Err(why) = writer.mend(&self.path, self.was, Some(self.now)) {
+            warn!(?why, path = ?self.path, "couldn't clear up after a save");
+        }
+        Ok(())
+    }
+}
+
+/// Clears up after the saves noted in the folder `notes` that a process
+/// before this one didn't end.
+pub(crate) fn mend_yours(notes: &Path) {
+    mend_all(notes, &RUN);
+}
+
+/// [`mend_yours`], but for the notes that begin with `mine`.
+pub(super) fn mend_all(notes: &Path, mine: &str) {
+    let Ok(entries) = fs::read_dir(notes) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        if !mine.is_empty() && name.to_string_lossy().starts_with(mine) {
+            continue;
+        }
+        let path = entry.path();
+        let noted = fs::read(&path)
+            .ok()
+            .and_then(|bytes| serde_json::from_slice::<Noted>(&bytes).ok());
+        let waits = noted.is_some_and(|noted| noted.mend().is_err())
+            && entry
+                .metadata()
+                .and_then(|meta| meta.modified())
+                .is_ok_and(|at| at.elapsed().unwrap_or_default() < NOTED_FOR);
+        if !waits {
+            let _ = fs::remove_file(path);
+        }
+    }
 }
 
 /// The names a change uses beside a file.
@@ -131,6 +254,14 @@ impl<'a> Writer<'a> {
         })
     }
 
+    /// One for the files you change yourself.
+    pub(super) fn yours(root: &Path, id: &'a str) -> io::Result<Self> {
+        Ok(Self {
+            by_you: true,
+            ..Self::open(root, id, &|_, _| false)?
+        })
+    }
+
     /// What a test does at each step.
     #[cfg(test)]
     pub(super) fn disturbed_by(self, test: super::hook::Hook) -> Self {
@@ -154,25 +285,6 @@ impl<'a> Writer<'a> {
             }
         }
         result
-    }
-
-    /// Puts `bytes` in the file at `path`, as [`put`] does.
-    pub(super) fn put(
-        &self,
-        path: &RelPath,
-        was: Option<&Contents>,
-        bytes: &[u8],
-    ) -> Result<(), Left> {
-        let now = Holds {
-            kind: was.map_or(Kind::File, |was| was.kind),
-            id: Id::of(ObjectKind::Blob, bytes),
-        };
-        self.change(&Change {
-            path,
-            was: was.map(Holds::of),
-            now: Some((now, bytes)),
-            mode: None,
-        })
     }
 
     fn change_in(&self, folders: &[&[u8]], change: &Change<'_>) -> Result<(), Left> {
@@ -245,6 +357,24 @@ impl<'a> Writer<'a> {
         match self.folder(&folders.collect::<Vec<_>>(), false)? {
             Some(dir) => settle(&dir, &os(name), &self.beside(path), was, now),
             None => Ok(()),
+        }
+    }
+
+    /// Whether nothing of a change to `path` is left beside it.
+    fn is_clear(&self, path: &RelPath) -> bool {
+        let (folders, _) = path.split();
+        let Beside {
+            part,
+            new,
+            old,
+            aside,
+        } = self.beside(path);
+        match self.folder(&folders.collect::<Vec<_>>(), false) {
+            Ok(Some(dir)) => [part, new, old, aside]
+                .iter()
+                .all(|name| dir.found(name).is_ok_and(|found| found.is_none())),
+            Ok(None) => true,
+            Err(_) => false,
         }
     }
 
@@ -338,7 +468,7 @@ impl<'a> Writer<'a> {
         }
         let program = kind == Kind::Program;
         let mut file = dir.new_file(&beside.part, program).map_err(failed)?;
-        file.write_all(bytes).map_err(failed)?;
+        // Its mode goes first, so nobody reads in it who may not.
         if let Some(old) = old
             && dir.stat(old).map_err(failed)?.kind().is_file()
         {
@@ -347,6 +477,8 @@ impl<'a> Writer<'a> {
         } else if let Some(mode) = mode {
             fsmode::set_file_mode(&file, mode).map_err(failed)?;
         }
+        file.write_all(bytes).map_err(failed)?;
+        self.at(Step::Filled).map_err(failed)?;
         beneath::flush(&file).map_err(failed)?;
         drop(file);
         self.at(Step::Wrote).map_err(failed)?;
@@ -428,6 +560,8 @@ pub(crate) enum Step {
     Checked,
     /// The new contents are about to be written beside it.
     Write,
+    /// They're in the file beside it, which isn't on the disk for good yet.
+    Filled,
     /// They're written, under the name of a file that isn't whole.
     Wrote,
     /// They're about to go in place.
@@ -570,17 +704,13 @@ fn take_after(file: &File, old: &File, program: Option<bool>) -> Result<(), Left
     if fsmode::owner_of(&meta) != fsmode::owner_of(&new) {
         return Err(Left::Denied);
     }
-    if cfg!(windows) {
-        // All a Windows file has of a mode is that it can be read-only.
-        return file.set_permissions(meta.permissions()).map_err(failed);
-    }
     let mode = fsmode::mode_of(&meta) & 0o777;
-    let mode = match program {
-        Some(true) => mode | (mode & 0o444) >> 2,
-        Some(false) => mode & !0o111,
-        None => mode,
-    };
-    fsmode::set_file_mode(file, mode).map_err(failed)
+    match program.filter(|_| cfg!(unix)) {
+        Some(true) => fsmode::set_file_mode(file, mode | (mode & 0o444) >> 2),
+        Some(false) => fsmode::set_file_mode(file, mode & !0o111),
+        None => fsmode::take_mode(file, &meta),
+    }
+    .map_err(failed)
 }
 
 /// Why the disk left a file as it is.

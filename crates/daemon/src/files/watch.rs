@@ -20,9 +20,9 @@ use maxhq_protocol::ids::FileWatchId;
 use maxhq_transfer::beneath::Stamp;
 use tokio::sync::Notify;
 
-use super::list::Ignores;
 use super::place::{Found, Last, Place};
 use super::{edit, list, marks, No, BUSY};
+use crate::ignores::IGNORES;
 
 /// How often it looks while something changed lately, and once nothing did
 /// for [`LATELY`].
@@ -83,7 +83,11 @@ impl Drop for Turn {
 
 /// Answers a watch once something differs from what `held` says, or with
 /// nothing when its time is up or a newer one came.
-pub(super) async fn wait(cwd: PathBuf, watch: FileWatchId, held: Held) -> Result<FilesAnswer, No> {
+pub(super) async fn wait(
+    at: (PathBuf, Option<String>),
+    watch: FileWatchId,
+    held: Held,
+) -> Result<FilesAnswer, No> {
     if held.folders.len() > MAX_WATCHED || held.files.len() > MAX_WATCHED {
         return Err(No::new(
             FilesWhy::Invalid,
@@ -95,7 +99,7 @@ pub(super) async fn wait(cwd: PathBuf, watch: FileWatchId, held: Held) -> Result
         return Ok(changed(Vec::new(), Vec::new(), false));
     }
     let until = Instant::now() + Duration::from_secs(u64::from(WATCH_WAIT_SECS));
-    let mut looks = Looks::new(cwd, held);
+    let mut looks = Looks::new(at, held);
     loop {
         let (back, found) = look(looks).await?;
         looks = back;
@@ -145,7 +149,8 @@ type FolderLook = Option<(Stamp, Option<Stamp>)>;
 
 /// What was last seen of everything an editor shows.
 struct Looks {
-    cwd: PathBuf,
+    /// The folder it's about and the top one it has to be in.
+    at: (PathBuf, Option<String>),
     /// The files, once the first look opened them.
     place: Option<Place>,
     held: Held,
@@ -158,9 +163,9 @@ struct Looks {
 }
 
 impl Looks {
-    fn new(cwd: PathBuf, held: Held) -> Self {
+    fn new(at: (PathBuf, Option<String>), held: Held) -> Self {
         Self {
-            cwd,
+            at,
             place: None,
             folders: vec![None; held.folders.len()],
             files: vec![None; held.files.len()],
@@ -183,7 +188,7 @@ impl Looks {
     fn look(&mut self) -> Result<Option<FilesAnswer>, No> {
         let place = match self.place.take() {
             Some(place) => place,
-            None => Place::open(&self.cwd)?,
+            None => Place::open(&self.at.0, self.at.1.as_deref())?,
         };
         let looks: Vec<FolderLook> = (self.held.folders.iter())
             .map(|held| folder_look(&place, &held.path))
@@ -192,7 +197,7 @@ impl Looks {
         let patterns = (self.folders.iter().zip(&looks))
             .any(|(before, look)| before.is_some_and(|it| ignore_of(it) != ignore_of(*look)));
         let mut folders = Vec::new();
-        let mut ignores = Ignores::new(&place);
+        let mut ignores = place.ignores();
         for (at, (held, look)) in self.held.folders.iter().zip(looks).enumerate() {
             if self.folders[at] == Some(look) && !patterns {
                 continue;
@@ -252,7 +257,7 @@ fn folder_look(place: &Place, path: &str) -> FolderLook {
     };
     let patterns = place
         .folder(found.at.parts())
-        .and_then(|dir| dir.found(list::IGNORES))
+        .and_then(|dir| dir.found(IGNORES))
         .ok()?;
     Some((stamp, patterns.map(|stat| stat.stamp())))
 }

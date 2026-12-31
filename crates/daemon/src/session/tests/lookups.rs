@@ -244,9 +244,28 @@ async fn the_editor_opens_the_agents_or_the_workspaces_files() {
     let list = || FilesAsk::List {
         folders: vec![String::new()],
     };
+    let mut top = None;
     for at in [FilesAt::Agent { agent }, FilesAt::Workspace { workspace }] {
-        let ask = list();
-        let answer = h.act(|key| ClientMessage::Files { key, at, ask }).await;
+        let open = |key| ClientMessage::Files {
+            key,
+            at,
+            top: None,
+            ask: FilesAsk::Open,
+        };
+        let ActionOutcome::Files { answer } = h.act(open).await else {
+            panic!("it opens");
+        };
+        let FilesAnswer::Opened { root } = *answer else {
+            panic!("{answer:?}");
+        };
+        top = Some(root.path);
+        let list = |key| ClientMessage::Files {
+            key,
+            at,
+            top: top.clone(),
+            ask: list(),
+        };
+        let answer = h.act(list).await;
         let ActionOutcome::Files { answer } = answer else {
             panic!("{answer:?}");
         };
@@ -258,8 +277,13 @@ async fn the_editor_opens_the_agents_or_the_workspaces_files() {
     let at = FilesAt::Agent {
         agent: AgentId::generate(),
     };
-    let ask = list();
-    let answer = h.act(|key| ClientMessage::Files { key, at, ask }).await;
+    let ask = |key| ClientMessage::Files {
+        key,
+        at,
+        top: top.clone(),
+        ask: list(),
+    };
+    let answer = h.act(ask).await;
     let ActionOutcome::Files { answer } = answer else {
         panic!("{answer:?}");
     };
@@ -278,6 +302,7 @@ async fn the_editor_opens_the_agents_or_the_workspaces_files() {
         h.phone.send(ClientMessage::Files {
             key,
             at: FilesAt::Agent { agent },
+            top: top.clone(),
             ask: FilesAsk::Write {
                 path: "new.txt".into(),
                 base: None,

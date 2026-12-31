@@ -67,6 +67,8 @@ export type Explorer = {
 	readonly readMarks: (trusted?: string | null) => Promise<void>;
 	/** What a watch says it shows. */
 	readonly held: () => { readonly folders: HeldFolder[]; readonly marks: string | null };
+	/** The files are in another folder, so it shows none until it starts again. */
+	readonly moved: (reason: string) => void;
 	/** Takes in what a watch says changed. */
 	readonly changed: (change: DiskChange) => Promise<void>;
 	/** Drops what it still meant to read. */
@@ -274,6 +276,18 @@ export const createExplorer = (files: CheckoutFiles, heldChanged: () => void): E
 			// Any change can differ from the last commit.
 			marksSoon();
 			await read(change.folders);
+		},
+		moved: (reason) => {
+			stamp = null;
+			store.setState({
+				root: null,
+				folders: new Map(),
+				marks: new Map(),
+				marked: [],
+				markedMore: false,
+				trust: null,
+				failure: reason,
+			});
 		},
 		stop: () => {
 			clearTimeout(marksDue);

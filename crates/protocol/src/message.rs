@@ -2989,6 +2989,10 @@ pub enum ClientMessage {
         key: IdempotencyKey,
         /// Whose files.
         at: FilesAt,
+        /// The top folder the ask is about, as
+        /// [`FilesRoot::path`](crate::files::FilesRoot::path) gave it. Only
+        /// [`FilesAsk::Open`] goes without.
+        top: Option<String>,
         /// What to do.
         ask: FilesAsk,
     },

@@ -6,12 +6,8 @@
 //! It reads the folder and the `.gitignore` files above it, and no file.
 
 use std::cmp::Ordering;
-use std::collections::HashMap;
-use std::io::Read;
 
-use ignore::gitignore::{Gitignore, GitignoreBuilder};
-use ignore::Match;
-use maxhq_core::{git, secret_names};
+use maxhq_core::secret_names;
 use maxhq_protocol::files::{
     FileEntry, FileEntryKind, FilesWhy, FolderFiles, MAX_FOLDER_ENTRIES, MAX_LISTED_ENTRIES,
     MAX_LISTED_FOLDERS,
@@ -21,12 +17,7 @@ use maxhq_transfer::beneath::{Dir, FileType};
 use super::place::{failed, At, Last, Place};
 use super::{hash, No};
 use crate::checkout::RelPath;
-
-/// The most of one file with ignore patterns that's read.
-const MAX_IGNORES: u64 = 256 * 1024;
-
-/// The name of the files with patterns.
-pub(super) const IGNORES: &str = ".gitignore";
+use crate::ignores::Ignores;
 
 /// What the folders hold, as many as fit in one answer and at least one.
 pub(super) fn list(place: &Place, folders: &[String]) -> Result<Vec<FolderFiles>, No> {
@@ -36,7 +27,7 @@ pub(super) fn list(place: &Place, folders: &[String]) -> Result<Vec<FolderFiles>
             format!("Ask for 1 to {MAX_LISTED_FOLDERS} folders at once."),
         ));
     }
-    let mut ignores = Ignores::new(place);
+    let mut ignores = place.ignores();
     let mut listed = Vec::new();
     let mut entries = 0;
     for path in folders {
@@ -51,7 +42,7 @@ pub(super) fn list(place: &Place, folders: &[String]) -> Result<Vec<FolderFiles>
 }
 
 /// What the folder at `path` holds, or why it can't be read.
-pub(super) fn folder(place: &Place, ignores: &mut Ignores<'_>, path: &str) -> FolderFiles {
+pub(super) fn folder(place: &Place, ignores: &mut Ignores, path: &str) -> FolderFiles {
     let mut read = || {
         let found = place.find(path, Last::Follow)?;
         if found.stat.is_none() && !found.at.parts().is_empty() {
@@ -83,7 +74,7 @@ pub(super) fn folder(place: &Place, ignores: &mut Ignores<'_>, path: &str) -> Fo
 
 fn entries(
     place: &Place,
-    ignores: &mut Ignores<'_>,
+    ignores: &mut Ignores,
     path: &str,
     at: &At,
     dir: &Dir,
@@ -121,7 +112,10 @@ fn entries(
             .flatten()
             .any(|path| secret_names::looks_secret(path));
         entries.push(FileEntry {
-            ignored: ignores.ignored(at, &name, kind == FileEntryKind::Folder && !link),
+            ignored: ignores.ignored(
+                &joined(&at.text(), &name),
+                kind == FileEntryKind::Folder && !link,
+            ),
             secret: secret && kind != FileEntryKind::Folder,
             name,
             kind,
@@ -185,104 +179,6 @@ fn digits(text: &str) -> (&str, &str) {
         .unwrap_or(text.len());
     let (number, rest) = text.split_at(end);
     (number.trim_start_matches('0'), rest)
-}
-
-/// What git ignores in a checkout, from the patterns on the way to a folder.
-/// A file git tracks anyway counts as ignored here when a pattern names it.
-pub(super) struct Ignores<'a> {
-    place: &'a Place,
-    /// The patterns in each folder looked at.
-    levels: HashMap<At, Option<Gitignore>>,
-    /// Whether each folder looked at is ignored itself.
-    folders: HashMap<At, bool>,
-    /// The patterns of the checkout's `info/exclude`, then your own.
-    base: Option<[Gitignore; 2]>,
-}
-
-impl<'a> Ignores<'a> {
-    pub(super) fn new(place: &'a Place) -> Self {
-        Self {
-            place,
-            levels: HashMap::new(),
-            folders: HashMap::new(),
-            base: None,
-        }
-    }
-
-    /// Whether git ignores `name` in `folder`.
-    pub(super) fn ignored(&mut self, folder: &At, name: &str, is_folder: bool) -> bool {
-        self.place.is_checkout()
-            && (self.folder_ignored(folder) || self.matches(folder, name, is_folder))
-    }
-
-    /// Whether `folder` or one around it is ignored.
-    fn folder_ignored(&mut self, folder: &At) -> bool {
-        let Some((above, name)) = folder.split() else {
-            return false;
-        };
-        if let Some(&known) = self.folders.get(folder) {
-            return known;
-        }
-        let above = At::of(above);
-        let ignored = self.folder_ignored(&above) || self.matches(&above, name, true);
-        self.folders.insert(folder.clone(), ignored);
-        ignored
-    }
-
-    /// What the patterns say of `name` in `folder` by itself, the nearest
-    /// first.
-    fn matches(&mut self, folder: &At, name: &str, is_folder: bool) -> bool {
-        let parts = folder.parts();
-        for depth in (0..=parts.len()).rev() {
-            let level = At::of(&parts[..depth]);
-            let inside = joined(&parts[depth..].join("/"), name);
-            let place = self.place;
-            let patterns = (self.levels.entry(level))
-                .or_insert_with_key(|level| patterns_in(place, level.parts(), IGNORES));
-            match patterns.as_ref().map(|it| it.matched(&inside, is_folder)) {
-                Some(Match::Ignore(_)) => return true,
-                Some(Match::Whitelist(_)) => return false,
-                _ => {}
-            }
-        }
-        let path = joined(&folder.text(), name);
-        let place = self.place;
-        let base = self.base.get_or_insert_with(|| {
-            let excluded = excludes(place).unwrap_or_else(Gitignore::empty);
-            [excluded, Gitignore::global().0]
-        });
-        base.iter()
-            .map(|patterns| patterns.matched(&path, is_folder))
-            .find(|found| !found.is_none())
-            .is_some_and(|found| found.is_ignore())
-    }
-}
-
-/// The patterns in the file `name` in a folder of the checkout. A link isn't
-/// read, as git doesn't either.
-fn patterns_in(place: &Place, folder: &[String], name: &str) -> Option<Gitignore> {
-    patterns(&place.folder(folder).ok()?, name)
-}
-
-/// The patterns the repository keeps out of its commits.
-fn excludes(place: &Place) -> Option<Gitignore> {
-    let shared = git::shared_dir(place.path())?;
-    let info = Dir::open(&shared).ok()?.subdir("info".as_ref()).ok()?;
-    patterns(&info, "exclude")
-}
-
-fn patterns(dir: &Dir, name: &str) -> Option<Gitignore> {
-    let file = dir.read_regular(name).ok()?;
-    let mut bytes = Vec::new();
-    file.take(MAX_IGNORES).read_to_end(&mut bytes).ok()?;
-    // Paths are given from the folder the patterns are in, so their root is
-    // only a name.
-    let mut builder = GitignoreBuilder::new("/");
-    for line in String::from_utf8_lossy(&bytes).lines() {
-        // A pattern that doesn't parse is one git passes over too.
-        let _ = builder.add_line(None, line);
-    }
-    builder.build().ok()
 }
 
 #[cfg(test)]

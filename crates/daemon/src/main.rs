@@ -836,6 +836,8 @@ async fn serve(instance: Instance) -> Result<Stopped, RunError> {
         home: maxhq_os::home::home_dir(),
     });
     worktrees::show(&db, &hub);
+    let kept = data.to_owned();
+    tokio::task::spawn_blocking(move || files::mend(&kept));
     spawn_task(
         "the cloned folders' restore",
         clone::restore(hub.clone(), db.clone(), clones, left),

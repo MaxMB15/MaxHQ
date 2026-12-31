@@ -5,12 +5,14 @@
 // first, naming what still runs in their terminals, and deletes them one
 // after another. Then it unpicks them, opens the next agent in the project
 // in place of the one you were looking at, and closes the panes of the
-// agents that went. One agent's worktree goes along when you tick its box,
+// agents that went. Before that it asks about files of theirs you changed and
+// didn't save. One agent's worktree goes along when you tick its box,
 // and the sidebar says why one stayed.
 
 import { t } from "@maxhq/shared/i18n";
 
 import { requestTicked } from "@/components/confirm";
+import { closeDeleted, mayDelete } from "@/editor/closing";
 import { paneParams } from "@/layout/pane-id";
 import { panesOf } from "@/layout/panes";
 import { noticesOf } from "@/sidebar/notices";
@@ -50,6 +52,9 @@ export const confirmAndDelete = async (
 	});
 	if (!yes) return [];
 	const before = services.view.getState().view;
+	// A file one of them has open can't be saved once it's gone.
+	const going = withSubAgents(before, new Set(agents.map((agent) => agent.id)));
+	if (!(await mayDelete(services, new Set(going.map((agent) => agent.id))))) return [];
 	// The answer waits for the worktree, and the agent goes before that.
 	const stop = yes.ticked
 		? watchGone(services.view, agents, (gone) => leaveDeleted(services, before, gone))
@@ -60,6 +65,12 @@ export const confirmAndDelete = async (
 	showKept(noticesOf(services), kept);
 	return failures;
 };
+
+/** These agents with their sub-agents, which go along. */
+const withSubAgents = (view: ViewState, ids: ReadonlySet<AgentId>): Agent[] =>
+	all(view, "agent").filter(
+		(agent) => ids.has(agent.id) || (agent.parent !== null && ids.has(agent.parent))
+	);
 
 /**
  * Leaves agents that are gone, given the view from before: unpicks them,
@@ -74,10 +85,7 @@ export const leaveDeleted = (
 	const { ui } = services;
 	const now = services.view.getState().view;
 	ui.getState().unpickDeleted(deleted, (agent) => now.tables.agent.has(agent));
-	// Their sub-agents went with them.
-	const gone = all(before, "agent").filter(
-		(agent) => deleted.has(agent.id) || (agent.parent !== null && deleted.has(agent.parent))
-	);
+	const gone = withSubAgents(before, deleted);
 	const selected = gone.find((agent) => agent.id === ui.getState().selectedAgent);
 	if (selected) {
 		const next = agentAfterDelete(before, selected.parent ?? selected.id, deleted);
@@ -89,4 +97,5 @@ export const leaveDeleted = (
 		const params = paneParams(panel.id);
 		if ("agent" in params && ids.has(params.agent)) panel.api.close();
 	}
+	closeDeleted(services, ids);
 };

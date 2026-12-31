@@ -7,9 +7,8 @@
 //! one, has the two change places in one step, and looks at what came out.
 //! If an agent wrote the file in that instant, its version goes back.
 
-use std::collections::HashSet;
-use std::path::PathBuf;
-use std::sync::{Arc, Condvar, LazyLock, Mutex, MutexGuard, PoisonError};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use maxhq_core::secret_names;
@@ -22,7 +21,7 @@ use maxhq_transfer::beneath::{FileType, Stamp, Stat};
 
 use super::place::{failed, missing, At, Found, Last, Place};
 use super::text::{self, Text};
-use super::{hash, No};
+use super::{hash, still_at_it, No, Turn, SAME_IN, SAVING};
 use crate::checkout::{self, os, Contents, Why};
 use crate::saves;
 
@@ -142,8 +141,11 @@ fn on_disk(place: &Place, part: &Part<'_>) -> Result<Arc<Whole>, No> {
 }
 
 /// Changes lines of the file at `path`, or makes it when `base` is none.
+/// With `data`, it's noted there, so [`super::mend`] can clear up after a
+/// save that stops halfway.
 pub(super) fn write(
     place: &Place,
+    data: Option<&Path>,
     path: &str,
     base: Option<&str>,
     edits: &[LineEdit],
@@ -152,7 +154,7 @@ pub(super) fn write(
     let rel = at.rel().ok_or_else(|| not_a_file(&at))?;
     // Two of your windows may save at once. An agent doesn't wait here, and
     // what it writes is found out.
-    let _turn = Turn::take(place.path().join(at.text()));
+    let _turn = Turn::take(place.path().join(at.text()), SAME_IN).ok_or_else(still_at_it)?;
     let was = match (base, stat) {
         (None, None) => None,
         (None, Some(_)) => {
@@ -182,15 +184,18 @@ pub(super) fn write(
     };
     let old = was.as_ref().map_or(&[][..], |was| &was.bytes);
     let new = text::edited(old, edits)?;
+    // An edit can make a text one that wouldn't open again.
+    let text = text::read(&new).ok_or_else(text::not_text)?;
     if was.is_none() || new != old {
-        saves::put(place.path(), &rel, was.as_ref(), &new).map_err(|why| not_put(&at, why))?;
+        let notes = data.map(|data| data.join(SAVING));
+        saves::put(place.path(), &rel, was.as_ref(), &new, notes.as_deref())
+            .map_err(|why| not_put(&at, why))?;
     }
     let (folders, name) = at.split().ok_or_else(|| not_a_file(&at))?;
     let stat = place
         .folder(folders)
         .and_then(|dir| dir.stat(name))
         .map_err(|err| failed(&err))?;
-    let text = text::read(&new).ok_or_else(text::not_text)?;
     let secret = named_secret(path, &at) || secret_names::is_private_key(&new);
     // An agent may have written it again since, which the next watch tells.
     let modified = stat.stamp().modified;
@@ -331,31 +336,5 @@ fn not_put(at: &At, why: Left) -> No {
         Left::Repository => super::place::outside(),
         Left::Failed { reason } => No::new(FilesWhy::Failed, format!("It wasn't saved: {reason}")),
         _ => No::new(FilesWhy::Failed, "It wasn't saved."),
-    }
-}
-
-/// A file's turn to be written, one at a time for each file.
-struct Turn(PathBuf);
-
-static WRITING: LazyLock<(Mutex<HashSet<PathBuf>>, Condvar)> = LazyLock::new(Default::default);
-
-impl Turn {
-    fn take(path: PathBuf) -> Self {
-        let (writing, freed) = &*WRITING;
-        let held = writing.lock().unwrap_or_else(PoisonError::into_inner);
-        let mut held = freed
-            .wait_while(held, |held| held.contains(&path))
-            .unwrap_or_else(PoisonError::into_inner);
-        held.insert(path.clone());
-        Self(path)
-    }
-}
-
-impl Drop for Turn {
-    fn drop(&mut self) {
-        let (writing, freed) = &*WRITING;
-        let mut held = writing.lock().unwrap_or_else(PoisonError::into_inner);
-        held.remove(&self.0);
-        freed.notify_all();
     }
 }

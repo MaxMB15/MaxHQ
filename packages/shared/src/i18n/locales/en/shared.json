@@ -3363,5 +3363,6 @@
 	"You can change this in Settings.": "You can change this in Settings.",
 	"MaxHQ never collects data about you. The one thing it can tell us, and only after you say yes, is that someone used it: at most once a day, on what kind of device, in which version, and if it's their first time that week, that month, ever or since 30 days after that.": "MaxHQ never collects data about you. The one thing it can tell us, and only after you say yes, is that someone used it: at most once a day, on what kind of device, in which version, and if it's their first time that week, that month, ever or since 30 days after that.",
 	"Update maxd on this device to open files in MaxHQ.": "Update maxd on this device to open files in MaxHQ.",
+	"These files are in another folder now. Nothing is saved there until you choose Try again in the Explorer.": "These files are in another folder now. Nothing is saved there until you choose Try again in the Explorer.",
 	"The file changed as you saved it. Both changes are here. Save again.": "The file changed as you saved it. Both changes are here. Save again."
 }

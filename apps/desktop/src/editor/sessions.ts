@@ -313,7 +313,8 @@ export const watchUnsaved = (services: Services, heard: () => void): (() => void
 export const rootOf = async (services: Services, at: FilesAt): Promise<FilesRoot> => {
 	const { held, release } = holdSession(services, at);
 	try {
-		return await held.root;
+		// It may have moved since, and been opened there.
+		return held.session.explorer.store.getState().root ?? (await held.root);
 	} finally {
 		// Long enough for what asked to open its tab.
 		setTimeout(release, 1_000);

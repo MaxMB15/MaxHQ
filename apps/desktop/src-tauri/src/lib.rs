@@ -368,6 +368,7 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
         )
         .constant("WATCH_WAIT_SECS", maxhq_protocol::files::WATCH_WAIT_SECS)
         .constant("MAX_WATCHED", maxhq_protocol::files::MAX_WATCHED)
+        .constant("MAX_SEARCH_LINES", maxhq_protocol::files::MAX_SEARCH_LINES)
         .constant("MAX_TEXT_QUERY", maxhq_protocol::files::MAX_TEXT_QUERY)
         .constant("WORKTREES_SINCE", maxhq_protocol::message::WORKTREES_SINCE)
         .constant("REWIND_SINCE", maxhq_protocol::message::REWIND_SINCE)

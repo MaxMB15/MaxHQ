@@ -98,6 +98,11 @@ export type Documents = {
 	readonly held: () => HeldFile[];
 	/** Takes in what a watch says changed. */
 	readonly changed: (files: readonly ChangedOnDisk[]) => Promise<void>;
+	/**
+	 * The files are about to be read from another folder. A file with unsaved
+	 * changes there is another file than you changed, so it waits for you.
+	 */
+	readonly moved: () => void;
 	readonly dispose: () => void;
 };
 
@@ -108,6 +113,8 @@ type Kept = {
 	/** The buffer's state when it was last the same as `base`, or null when it never was. */
 	clean: number | null;
 	secret: boolean;
+	/** Whether your unsaved changes are to a file in another folder than now. */
+	moved: boolean;
 	unwatch: () => void;
 	/** One save or read at a time. */
 	turn: Promise<unknown>;
@@ -170,6 +177,7 @@ export const createDocuments = (files: CheckoutFiles, make: MakeBuffer): Documen
 
 	// What's on disk now is what the buffer starts from.
 	const startFrom = (path: string, own: Kept, text: string, facts: FileFacts, same: boolean) => {
+		own.moved = false;
 		own.base = text;
 		if (same) own.clean = get(path)?.buffer?.state() ?? null;
 		// A state that was clean isn't anymore, since the disk moved on.
@@ -197,7 +205,8 @@ export const createDocuments = (files: CheckoutFiles, make: MakeBuffer): Documen
 		if (text === now) return startFrom(path, own, text, facts, true);
 		const theirs = editsBetween(own.base, text);
 		const mine = doc.dirty ? editsBetween(own.base, now) : [];
-		const edits = editsOnTop(theirs, mine);
+		// Yours were made to another file, so they never go on top by themselves.
+		const edits = own.moved && doc.dirty ? null : editsOnTop(theirs, mine);
 		if (!edits) {
 			put(path, { conflict: { disk: text, facts, by } });
 			return;
@@ -217,6 +226,10 @@ export const createDocuments = (files: CheckoutFiles, make: MakeBuffer): Documen
 		if (!doc.dirty && doc.facts) return true;
 		putOn(own, { saving: true, failure: null });
 		try {
+			if (own.moved) {
+				await takeIn(own, null);
+				return get(pathOf(own) ?? path)?.dirty === false;
+			}
 			const base = doc.facts?.version ?? null;
 			const facts = await files.write(path, base, editsBetween(own.base, text));
 			own.base = text;
@@ -253,6 +266,7 @@ export const createDocuments = (files: CheckoutFiles, make: MakeBuffer): Documen
 				base: "",
 				clean: null,
 				secret,
+				moved: false,
 				unwatch: () => {},
 				turn: Promise.resolve(),
 			};
@@ -315,6 +329,7 @@ export const createDocuments = (files: CheckoutFiles, make: MakeBuffer): Documen
 			const doc = get(path);
 			const own = kept.get(path);
 			if (!doc?.conflict || !own) return;
+			own.moved = false;
 			own.base = doc.conflict.disk ?? "";
 			own.clean = null;
 			put(path, { facts: doc.conflict.facts, conflict: null });
@@ -362,6 +377,9 @@ export const createDocuments = (files: CheckoutFiles, make: MakeBuffer): Documen
 					})
 				)
 			);
+		},
+		moved: () => {
+			for (const [path, own] of kept) own.moved = get(path)?.dirty === true;
 		},
 		dispose: () => {
 			for (const path of [...kept.keys()]) documents.close(path);

@@ -241,6 +241,8 @@ pub enum HostToGuest {
         req: u64,
         /// The agent's folder, inside the container.
         cwd: String,
+        /// The top folder the ask is about, or none for [`FilesAsk::Open`].
+        top: Option<String>,
         /// What to do.
         ask: FilesAsk,
     },
@@ -2088,6 +2090,7 @@ mod tests {
                 HostToGuest::Files {
                     req: 9,
                     cwd: "/home/agent/work".into(),
+                    top: None,
                     ask: FilesAsk::Open,
                 },
             ),

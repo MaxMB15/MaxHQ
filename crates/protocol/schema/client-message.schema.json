@@ -6643,6 +6643,13 @@
           "description": "Makes a resend after a dropped connection safe.",
           "$ref": "#/$defs/IdempotencyKey"
         },
+        "top": {
+          "description": "The top folder the ask is about, as\n[`FilesRoot::path`](crate::files::FilesRoot::path) gave it. Only\n[`FilesAsk::Open`] goes without.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "type": {
           "type": "string",
           "const": "files"
@@ -15227,6 +15234,11 @@
         "hit"
       ]
     },
+    "FileDeleteId": {
+      "description": "One delete in the files of a checkout, which an undo names.",
+      "type": "string",
+      "format": "uuid"
+    },
     "FileEncoding": {
       "description": "How a file's text is written. A write keeps it.",
       "oneOf": [
@@ -15554,24 +15566,6 @@
           ]
         },
         {
-          "description": "The files and folders are gone.",
-          "type": "object",
-          "properties": {
-            "kind": {
-              "type": "string",
-              "const": "deleted"
-            },
-            "undo": {
-              "description": "What [`FilesAsk::Undelete`] takes.",
-              "type": "string"
-            }
-          },
-          "required": [
-            "kind",
-            "undo"
-          ]
-        },
-        {
           "description": "The files that differ from the last commit.",
           "type": "object",
           "properties": {
@@ -15896,7 +15890,7 @@
           ]
         },
         {
-          "description": "Deletes files and folders. The device keeps them a while, so it can\nbe undone. Answers [`FilesAnswer::Deleted`].",
+          "description": "Deletes files and folders. The device keeps them a while, so it can\nbe undone. Asked again with the same `undo`, it goes on with the same\ndelete, so one that took too long to answer isn't lost. Answers\n[`FilesAnswer::Done`].",
           "type": "object",
           "properties": {
             "kind": {
@@ -15909,11 +15903,16 @@
               "items": {
                 "type": "string"
               }
+            },
+            "undo": {
+              "description": "Names this delete, for [`FilesAsk::Undelete`].",
+              "$ref": "#/$defs/FileDeleteId"
             }
           },
           "required": [
             "kind",
-            "paths"
+            "paths",
+            "undo"
           ]
         },
         {
@@ -15925,8 +15924,8 @@
               "const": "undelete"
             },
             "undo": {
-              "description": "The [`FilesAnswer::Deleted`]'s `undo`.",
-              "type": "string"
+              "description": "The delete's `undo`.",
+              "$ref": "#/$defs/FileDeleteId"
             }
           },
           "required": [
@@ -16124,6 +16123,11 @@
           "description": "The file has another version than the ask names, or it's gone.",
           "type": "string",
           "const": "changed"
+        },
+        {
+          "description": "The files are in another folder now than the ask names.",
+          "type": "string",
+          "const": "moved"
         },
         {
           "description": "The path isn't in the files, leads out of them through a link, or is\nin a `.git`.",

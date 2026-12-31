@@ -11,6 +11,7 @@ use maxhq_protocol::ids::AgentId;
 use maxhq_protocol::saves::SavedSpace;
 use maxhq_protocol::timeline::TurnId;
 
+mod by_you;
 mod put;
 mod trace;
 

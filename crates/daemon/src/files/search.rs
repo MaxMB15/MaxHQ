@@ -12,7 +12,7 @@
 //! they're a moment old.
 
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
@@ -31,8 +31,9 @@ use regex::{Regex, RegexBuilder};
 use tokio::sync::Notify;
 
 use super::place::Place;
-use super::{text, No};
+use super::{text, No, ANSWER_IN, TOO_LONG, TURNS};
 use crate::checkout::{Files, Kind, RelPath};
+use crate::folders::in_turn;
 use crate::guarded::guarded;
 
 /// How long an ask waits for more before it answers with nothing.
@@ -63,6 +64,10 @@ const LEAD: usize = 60;
 
 /// The most memory a pattern may take once it's compiled.
 const MAX_PATTERN: usize = 4 * 1024 * 1024;
+
+/// How often a pattern may match nothing in a line before the rest of the line
+/// is passed over.
+const MAX_NOTHING: usize = 10_000;
 
 /// The most files whose names are kept.
 const MAX_NAMES: usize = 500_000;
@@ -119,14 +124,14 @@ impl Search {
 /// Answers a search with what it found since the last ask, starting it at the
 /// first.
 pub(super) async fn search(
-    cwd: PathBuf,
+    at: (PathBuf, Option<String>),
     id: FileSearchId,
     query: TextQuery,
 ) -> Result<FilesAnswer, No> {
     let there = searches().get_or_insert_default().get(&id).cloned();
     let (search, counts) = match there {
         Some(there) => there,
-        None => start(cwd, id, query)?,
+        None => start(at, id, query).await?,
     };
     let until = tokio::time::Instant::now() + WAIT;
     search.lock().asked = None;
@@ -193,11 +198,15 @@ fn forget(id: FileSearchId) -> Option<(Arc<Search>, Arc<Counts>)> {
     searches().as_mut()?.remove(&id)
 }
 
-fn start(
-    cwd: PathBuf,
+async fn start(
+    (cwd, top): (PathBuf, Option<String>),
     id: FileSearchId,
     query: TextQuery,
 ) -> Result<(Arc<Search>, Arc<Counts>), No> {
+    let open = move || Ok(Place::open(&cwd, top.as_deref()));
+    let place = in_turn(&TURNS, ANSWER_IN, TOO_LONG, open)
+        .await
+        .map_err(|reason| No::new(FilesWhy::Unreachable, reason))??;
     let pattern = pattern(&query)?;
     let include = globs(&query.include)?;
     let exclude = globs(&query.exclude)?;
@@ -239,7 +248,7 @@ fn start(
     };
     tokio::spawn(async move {
         let search = Arc::clone(&look.search);
-        let _ = tokio::task::spawn_blocking(move || look.run(&cwd)).await;
+        let _ = tokio::task::spawn_blocking(move || look.run(&place)).await;
         search.lock().done = true;
         search.news.notify_one();
         // What nobody comes for goes.
@@ -342,15 +351,12 @@ struct Look {
 }
 
 impl Look {
-    fn run(&self, cwd: &Path) {
+    fn run(&self, place: &Place) {
         if self.search.lock().done {
             return;
         }
-        let Ok(place) = Place::open(cwd) else {
-            return;
-        };
         let root = place.path().to_owned();
-        walk(&place, self.ignored, || {
+        walk(place, self.ignored, || {
             // Each thread keeps the folders on the way to its last file open.
             let mut files = Files::open(&root).ok();
             let mut seen = 0u32;
@@ -437,7 +443,16 @@ impl Look {
     fn in_text(&self, text: &str) -> Vec<FoundLine> {
         let mut found = Vec::new();
         for (n, line) in text.split('\n').enumerate() {
+            // A pattern can look at the whole line at each character only to
+            // match nothing there, so it ends when the search does.
+            let (mut looks, mut nothing) = (0u32, 0);
             let mut matches = (self.pattern.line.find_iter(line))
+                .take_while(|it| {
+                    looks = looks.wrapping_add(1);
+                    nothing += usize::from(it.is_empty());
+                    let looks_up = it.is_empty() || looks.is_multiple_of(STOP_EVERY);
+                    nothing < MAX_NOTHING && !(looks_up && self.search.stops())
+                })
                 .filter(|it| !it.is_empty())
                 .map(|it| it.range())
                 .peekable();
@@ -521,14 +536,12 @@ fn walk<'s>(place: &Place, ignored: bool, visitor: impl Fn() -> Visit<'s> + Sync
     let root = place.path();
     let home = std::env::home_dir();
     let picked = guarded(root, home.as_deref());
-    let patterns = !ignored && place.is_checkout();
+    let ignores = place.ignores();
     let threads = std::thread::available_parallelism().map_or(1, |all| (all.get() / 2).max(1));
     let walk = WalkBuilder::new(root)
+        // [`Ignores`] says what's ignored, since the walk itself would open
+        // anything called `.gitignore`.
         .standard_filters(false)
-        .git_ignore(patterns)
-        .git_global(patterns)
-        .git_exclude(patterns)
-        .require_git(false)
         .follow_links(false)
         .threads(threads)
         // The folders macOS asks about are passed over unless you picked one.
@@ -539,6 +552,7 @@ fn walk<'s>(place: &Place, ignored: bool, visitor: impl Fn() -> Visit<'s> + Sync
         .build_parallel();
     walk.run(|| {
         let mut visit = visitor();
+        let mut ignores = (!ignored).then(|| ignores.another());
         Box::new(move |entry| {
             let Ok(entry) = entry else {
                 return WalkState::Continue;
@@ -554,7 +568,13 @@ fn walk<'s>(place: &Place, ignored: bool, visitor: impl Fn() -> Visit<'s> + Sync
                 .strip_prefix(root)
                 .ok()
                 .and_then(super::place::slashed);
-            path.map_or(WalkState::Continue, |path| visit(&path, kind.is_dir()))
+            let Some(path) = path else {
+                return WalkState::Continue;
+            };
+            if (ignores.as_mut()).is_some_and(|it| it.ignored(&path, kind.is_dir())) {
+                return WalkState::Skip;
+            }
+            visit(&path, kind.is_dir())
         })
     });
 }
@@ -591,7 +611,7 @@ pub(super) fn find(place: &Place, query: &str) -> Vec<PathMatch> {
             if again {
                 let root = place.path().to_owned();
                 std::thread::spawn(move || {
-                    if let Ok(place) = Place::open(&root) {
+                    if let Ok(place) = Place::open(&root, root.to_str()) {
                         read_names(&place);
                     }
                 });
@@ -670,6 +690,35 @@ mod tests {
 
     fn spans(line: &FoundLine) -> Vec<(u32, u32)> {
         line.spans.iter().map(|one| (one.from, one.to)).collect()
+    }
+
+    #[tokio::test]
+    async fn a_stopped_search_ends_in_the_middle_of_a_line() {
+        let dir = crate::testing::TempDir::new();
+        // It matches nothing at each character, after a look at all the rest.
+        std::fs::write(dir.path().join("long"), "a".repeat(400_000)).unwrap();
+        let query = TextQuery {
+            text: "(a.*!)?".into(),
+            regex: true,
+            case: true,
+            word: false,
+            include: Vec::new(),
+            exclude: Vec::new(),
+            ignored: true,
+        };
+        let id = FileSearchId::derive("long line");
+        let root = maxhq_core::fs_ext::canonicalize(dir.path()).unwrap();
+        let top = root.to_str().map(str::to_owned);
+        let (search, _) = start((root, top), id, query).await.unwrap();
+        let left = Arc::downgrade(&search);
+        drop(search);
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        stop(id);
+        let until = Instant::now() + Duration::from_secs(8);
+        while left.upgrade().is_some() {
+            assert!(Instant::now() < until, "it goes on");
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
     }
 
     #[test]

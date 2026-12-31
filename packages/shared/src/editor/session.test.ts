@@ -76,9 +76,9 @@ describe("an open file", () => {
 		const mock = mockEditor();
 		const asks: FilesAsk[] = [];
 		const { session, buffer, doc } = editor({
-			files: (at, ask) => {
+			files: (at, top, ask) => {
 				asks.push(ask);
-				return mock.files(at, ask);
+				return mock.files(at, top, ask);
 			},
 		});
 		await session.documents.open("src/main.rs");
@@ -224,6 +224,73 @@ describe("an agent that writes the same file", () => {
 	});
 });
 
+describe("files that are in another folder all at once", () => {
+	const ELSEWHERE = "/Users/me/code/another-app";
+	const opened = async () => {
+		const mock = mockEditor();
+		const files = vi.fn(mock.files);
+		const all = editor({ files });
+		await all.session.start();
+		await all.session.documents.open(CACHE);
+		await all.session.documents.open("src/main.rs");
+		const text = all.buffer(CACHE).text();
+		const state = () => all.session.explorer.store.getState();
+		return { mock, files, text, state, ...all };
+	};
+
+	it("get nothing that was meant for the ones you opened", async () => {
+		const { mock, files, session, text, buffer, doc, state } = await opened();
+		buffer(CACHE).type(`${text}mine`);
+		mock.moveTo(AT, ELSEWHERE);
+		mock.writeAs(AT, null, "src/main.rs", "fn theirs() {}\n");
+		await vi.waitFor(() => expect(state().root).toBeNull());
+		expect(state().failure).toContain("another folder");
+		// What's open stays as it was, and a save says why it can't.
+		expect(buffer("src/main.rs").text()).toContain("mod cache;");
+		expect(await session.documents.save(CACHE)).toBe(false);
+		expect(doc(CACHE)).toMatchObject({ dirty: true, conflict: null });
+		expect(doc(CACHE)?.failure).toContain("another folder");
+		// Nobody goes there without your word, however long it takes.
+		const asked = files.mock.calls.length;
+		await expect(session.files.remove([CACHE])).rejects.toMatchObject({ why: "moved" });
+		await new Promise((resolve) => setTimeout(resolve, 50));
+		expect(files.mock.calls.length).toBe(asked);
+	});
+
+	it("open once you say so, and ask before your changes go in", async () => {
+		const { mock, session, text, buffer, doc, state } = await opened();
+		// The same change would go on top of another line in the file you opened.
+		buffer(CACHE).type(text.replace("//! What", "//! Just what"));
+		mock.moveTo(AT, ELSEWHERE);
+		const theirs = text.replace("from_secs(30)", "from_secs(60)");
+		mock.writeAs(AT, null, CACHE, theirs);
+		mock.writeAs(AT, null, "src/main.rs", "fn theirs() {}\n");
+		await vi.waitFor(() => expect(state().root).toBeNull());
+		await session.start();
+		expect(state().root?.path).toBe(ELSEWHERE);
+		await vi.waitFor(() => expect(buffer("src/main.rs").text()).toBe("fn theirs() {}\n"));
+		await vi.waitFor(() => expect(doc(CACHE)?.conflict).toMatchObject({ disk: theirs }));
+		expect(buffer(CACHE).text()).toContain("//! Just what");
+		expect(await session.documents.save(CACHE)).toBe(false);
+		expect((await session.files.read(CACHE)).text).toBe(theirs);
+	});
+
+	it("wait for you too when the file there is the same", async () => {
+		const { mock, session, text, buffer, doc, state } = await opened();
+		mock.moveTo(AT, ELSEWHERE);
+		await vi.waitFor(() => expect(state().root).toBeNull());
+		buffer(CACHE).type(`${text}mine`);
+		await session.start();
+		expect(await session.documents.save(CACHE)).toBe(false);
+		expect(doc(CACHE)?.conflict).toMatchObject({ disk: text });
+		session.documents.keepMine(CACHE);
+		expect(await session.documents.save(CACHE)).toBe(true);
+		// One you change from now on is one you saw there.
+		buffer("src/main.rs").type("fn mine() {}\n");
+		expect(await session.documents.save("src/main.rs")).toBe(true);
+	});
+});
+
 describe("the Explorer", () => {
 	const names = (session: EditorSession) =>
 		explorerRows(session.explorer.store.getState()).map((row) => row.path);
@@ -267,7 +334,7 @@ describe("the Explorer", () => {
 		}
 		mock.writeAs(AT, "agent-1", "src/new.rs", "");
 		await vi.waitFor(() => expect(mark()).toBe("untracked"), { timeout: 5_000 });
-		const reads = files.mock.calls.filter(([, ask]) => ask.kind === "marks").length;
+		const reads = files.mock.calls.filter(([, , ask]) => ask.kind === "marks").length;
 		expect(reads).toBeLessThanOrEqual(3);
 	});
 
@@ -313,6 +380,81 @@ describe("asking the device", () => {
 		expect(found.failure).toBeNull();
 	});
 
+	it("asks about a delete that takes long until it hears how it went", async () => {
+		const mock = mockEditor();
+		const undos: string[] = [];
+		const files: FileCalls["files"] = async (at, top, ask) => {
+			if (ask.kind !== "delete") return mock.files(at, top, ask);
+			undos.push(ask.undo);
+			return undos.length < 3
+				? {
+						status: "ok",
+						data: { kind: "refused", why: "unreachable", reason: "It takes long." },
+					}
+				: mock.files(at, top, ask);
+		};
+		vi.useFakeTimers();
+		try {
+			const checkout = checkoutFiles({ files }, AT);
+			const removed = checkout.remove([CACHE]);
+			await vi.runAllTimersAsync();
+			const undo = await removed;
+			expect(undos).toEqual([undo, undo, undo]);
+			await checkout.undelete(undo);
+			expect((await checkout.read(CACHE)).facts.path).toBe(CACHE);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	it("ends a search that a container never does", async () => {
+		let asks = 0;
+		let stopped = 0;
+		const line = { line: 1, text: "x", before: 0, spans: [{ from: 0, to: 1 }] };
+		const source: FileCalls = {
+			files: async (_, __, ask) => {
+				if (ask.kind === "open")
+					return {
+						status: "ok",
+						data: {
+							kind: "opened",
+							root: { path: "/work", folder: "", git: true, ignores_case: false },
+						},
+					};
+				if (ask.kind === "stop_search") {
+					stopped += 1;
+					return { status: "ok", data: { kind: "done" } };
+				}
+				asks += 1;
+				const files = Array.from({ length: 1_000 }, (_, i) => ({
+					path: `${asks}/${i}`,
+					lines: i % 2 === 0 ? [line, line, line] : [],
+				}));
+				return {
+					status: "ok",
+					data: { kind: "found", files, done: false, truncated: false, secrets: 0 },
+				};
+			},
+		};
+		const query = {
+			text: "x",
+			regex: false,
+			case: true,
+			word: false,
+			include: [],
+			exclude: [],
+			ignored: false,
+		};
+		const found = await new Promise<Found>((resolve) => {
+			checkoutFiles(source, AT).search(query, (all) => all.done && resolve(all));
+		});
+		expect(found.truncated).toBe(true);
+		expect(found.lines).toBeLessThanOrEqual(10_002);
+		expect(found.files.every((file) => file.lines.length > 0)).toBe(true);
+		expect(asks).toBeLessThan(10);
+		await vi.waitFor(() => expect(stopped).toBe(1));
+	});
+
 	it("asks nothing once a session stopped", async () => {
 		const mock = mockEditor();
 		const files = vi.fn(mock.files);
@@ -320,7 +462,7 @@ describe("asking the device", () => {
 		await session.start();
 		session.stop();
 		await vi.waitFor(() =>
-			expect(files.mock.lastCall?.[1]).toMatchObject({
+			expect(files.mock.lastCall?.[2]).toMatchObject({
 				kind: "watch",
 				folders: [],
 				files: [],

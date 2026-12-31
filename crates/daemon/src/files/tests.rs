@@ -7,10 +7,10 @@ use std::process::Command;
 use std::time::{Duration, Instant};
 
 use maxhq_protocol::files::{
-    FileEntryKind, FileSide, FolderFiles, HeldFile, HeldFolder, LineEdit, MarkKind,
+    FileEntryKind, FileSide, FolderFiles, HeldFile, HeldFolder, LineEdit, MarkKind, TextQuery,
     MAX_EDITED_FILE, MAX_FILE_PART, MAX_FOLDER_ENTRIES,
 };
-use maxhq_protocol::ids::FileWatchId;
+use maxhq_protocol::ids::{FileDeleteId, FileSearchId, FileWatchId};
 
 use super::*;
 use crate::testing::TempDir;
@@ -37,6 +37,10 @@ impl Tree {
         maxhq_core::fs_ext::canonicalize(self.temp.path())
             .unwrap()
             .join("work")
+    }
+
+    fn top(&self) -> Option<String> {
+        self.root().to_str().map(str::to_owned)
     }
 
     /// With the store of deleted files beside the checkout.
@@ -90,7 +94,8 @@ impl Tree {
     }
 
     fn ask(&self, ask: FilesAsk) -> Result<FilesAnswer, No> {
-        run(&self.root(), ask, &self.home(true))
+        let root = self.root();
+        run(&root, root.to_str(), ask, &self.home(true))
     }
 
     fn why(&self, ask: FilesAsk) -> FilesWhy {
@@ -124,6 +129,16 @@ impl Tree {
 
     fn version(&self, path: &str) -> String {
         self.read(path).facts.version
+    }
+
+    fn delete(&self, paths: &[&str]) -> Result<FileDeleteId, No> {
+        let paths = paths.iter().map(|&path| path.to_owned()).collect();
+        let undo = FileDeleteId::generate();
+        self.ask(FilesAsk::Delete { paths, undo }).map(|_| undo)
+    }
+
+    fn undelete(&self, undo: FileDeleteId) -> Result<(), No> {
+        self.ask(FilesAsk::Undelete { undo }).map(drop)
     }
 }
 
@@ -183,7 +198,8 @@ fn link(target: impl AsRef<Path>, at: &Path) -> bool {
 #[test]
 fn the_files_are_the_checkouts_whatever_folder_the_agent_is_in() {
     let tree = Tree::new();
-    let FilesAnswer::Opened { root } = run(&tree.at("src"), FilesAsk::Open, &bare_home()).unwrap()
+    let FilesAnswer::Opened { root } =
+        run(&tree.at("src"), None, FilesAsk::Open, &bare_home()).unwrap()
     else {
         panic!("it opens");
     };
@@ -192,12 +208,19 @@ fn the_files_are_the_checkouts_whatever_folder_the_agent_is_in() {
 
     let bare = TempDir::new();
     fs::write(bare.path().join("a"), "a").unwrap();
-    let FilesAnswer::Opened { root } = run(bare.path(), FilesAsk::Open, &bare_home()).unwrap()
+    let FilesAnswer::Opened { root } =
+        run(bare.path(), None, FilesAsk::Open, &bare_home()).unwrap()
     else {
         panic!("it opens");
     };
     assert_eq!((root.folder.as_str(), root.git), ("", false));
-    let gone = run(&bare.path().join("none"), FilesAsk::Open, &bare_home()).unwrap_err();
+    let gone = run(
+        &bare.path().join("none"),
+        None,
+        FilesAsk::Open,
+        &bare_home(),
+    )
+    .unwrap_err();
     assert_eq!(gone.why, FilesWhy::Missing);
 }
 
@@ -675,7 +698,7 @@ fn marks_say_what_differs_from_the_last_commit() {
         ]
     );
     assert_eq!(marks().1, stamp, "they stay the same");
-    let place = place::Place::open(&tree.root()).unwrap();
+    let place = place::Place::open(&tree.root(), None).unwrap();
     assert!(!marks::moved(&place, &stamp));
     tree.commit();
     assert!(marks::moved(&place, &stamp));
@@ -725,6 +748,7 @@ fn a_repository_that_names_programs_waits_for_a_yes() {
     // In a container nothing asks.
     let asked = run(
         &tree.root(),
+        tree.top().as_deref(),
         FilesAsk::Marks { trusted: None },
         &tree.home(false),
     );
@@ -788,34 +812,27 @@ fn what_you_delete_comes_back_unless_something_took_its_place() {
     tree.write("a/deep/two", "2");
     tree.write("b", "b");
     let linked = link("../outside", &tree.at("a/out"));
-    let delete = |paths: &[&str]| {
-        let paths = paths.iter().map(|&path| path.to_owned()).collect();
-        tree.ask(FilesAsk::Delete { paths })
-    };
-    let deleted = |paths: &[&str]| match delete(paths) {
-        Ok(FilesAnswer::Deleted { undo }) => undo,
-        other => panic!("{other:?}"),
-    };
+    let deleted = |paths: &[&str]| tree.delete(paths).unwrap();
     // A file in a folder that goes too, and one twice.
     let undo = deleted(&["b", "a/deep/two", "a", "b"]);
     assert_eq!(tree.names(""), ["src"]);
     assert!(tree.root().parent().unwrap().join("outside").exists());
-    let back = |undo: &str| tree.ask(FilesAsk::Undelete { undo: undo.into() });
-    assert_eq!(back(&undo), Ok(FilesAnswer::Done));
+    let back = |undo| tree.undelete(undo);
+    assert_eq!(back(undo), Ok(()));
     assert_eq!(
         (tree.text("a/deep/two"), tree.text("b")),
         ("2".into(), "b".into())
     );
     assert_eq!(tree.at("a/out").is_symlink(), linked);
     assert_eq!(
-        back(&undo).unwrap_err().why,
+        back(undo).unwrap_err().why,
         FilesWhy::Missing,
         "it's back already"
     );
 
     let undo = deleted(&["a", "b"]);
     tree.write("b", "new");
-    let no = back(&undo).unwrap_err();
+    let no = back(undo).unwrap_err();
     assert_eq!(no.why, FilesWhy::Exists);
     assert!(no.reason.starts_with("b stays deleted"), "{}", no.reason);
     assert_eq!(
@@ -824,28 +841,176 @@ fn what_you_delete_comes_back_unless_something_took_its_place() {
     );
     // Once there's room again, the rest comes too.
     fs::remove_file(tree.at("b")).unwrap();
-    assert_eq!(back(&undo), Ok(FilesAnswer::Done));
+    assert_eq!(back(undo), Ok(()));
     assert_eq!(tree.text("b"), "b");
 
     // When one can't go, none does.
     for bad in ["none", "../outside", ".git", ""] {
-        assert!(delete(&["b", bad]).is_err(), "{bad}");
+        assert!(tree.delete(&["b", bad]).is_err(), "{bad}");
         assert_eq!(tree.text("b"), "b");
     }
-    for bad in ["../work", "", "x", "0199a7c2-0000-7000-8000-00000000000a"] {
-        assert_eq!(back(bad).unwrap_err().why, FilesWhy::Missing, "{bad}");
-    }
+    let never = back(FileDeleteId::generate()).unwrap_err();
+    assert_eq!(never.why, FilesWhy::Missing);
     // Another checkout's stay where they are.
     let undo = deleted(&["b"]);
     let other = Tree::new();
     let asked = run(
         &other.root(),
-        FilesAsk::Undelete { undo: undo.clone() },
+        other.top().as_deref(),
+        FilesAsk::Undelete { undo },
         &tree.home(true),
     );
     assert_eq!(asked.unwrap_err().why, FilesWhy::Missing);
     change::prune(&tree.temp.path().join("data"));
-    assert_eq!(back(&undo), Ok(FilesAnswer::Done), "it's kept a while");
+    assert_eq!(back(undo), Ok(()), "it's kept a while");
+}
+
+#[test]
+fn an_ask_never_lands_in_another_checkout_than_the_one_that_was_opened() {
+    let tree = Tree::new();
+    tree.commit();
+    tree.git(&["worktree", "add", "--quiet", "trees/one"]);
+    let cwd = tree.at("trees/one");
+    let ask = |top: &Path, ask: FilesAsk| run(&cwd, top.to_str(), ask, &tree.home(true));
+    let Ok(FilesAnswer::Read { part }) = ask(&cwd, reads("src/main.rs")) else {
+        panic!("it reads");
+    };
+    // It goes, and a build that still runs makes its folder again.
+    tree.git(&["worktree", "remove", "--force", "trees/one"]);
+    fs::create_dir_all(cwd.join("target")).unwrap();
+    let write = || writes("src/main.rs", Some(part.facts.version.clone()), 0, "ONE");
+    let delete = || FilesAsk::Delete {
+        paths: vec!["src/main.rs".into()],
+        undo: FileDeleteId::generate(),
+    };
+    let list = || FilesAsk::List {
+        folders: vec![String::new()],
+    };
+    for what in [reads("src/main.rs"), write(), delete(), list()] {
+        let no = ask(&cwd, what.clone()).unwrap_err();
+        assert_eq!(no.why, FilesWhy::Moved, "{what:?}");
+    }
+    assert_eq!(tree.text("src/main.rs"), "one\ntwo\nthree\n");
+    // Opened again, it's the other checkout, in so many words.
+    let Ok(FilesAnswer::Opened { root }) = run(&cwd, None, FilesAsk::Open, &bare_home()) else {
+        panic!("it opens");
+    };
+    assert_eq!(Path::new(&root.path), tree.root());
+    assert!(matches!(
+        ask(&tree.root(), write()),
+        Ok(FilesAnswer::Written { .. })
+    ));
+
+    // A folder in no checkout that becomes one, and one around it.
+    let bare = TempDir::new();
+    let above = maxhq_core::fs_ext::canonicalize(bare.path()).unwrap();
+    let folder = above.join("plain/inside");
+    fs::create_dir_all(&folder).unwrap();
+    let here = |top: &Path| run(&folder, top.to_str(), list(), &bare_home());
+    assert!(here(&folder).is_ok());
+    fs::create_dir_all(above.join(".git/objects")).unwrap();
+    fs::create_dir_all(above.join(".git/refs")).unwrap();
+    fs::write(above.join(".git/HEAD"), "ref: refs/heads/main\n").unwrap();
+    assert_eq!(here(&folder).unwrap_err().why, FilesWhy::Moved);
+    assert!(here(&above).is_ok());
+}
+
+#[tokio::test]
+async fn every_ask_but_the_first_names_its_folder() {
+    let tree = Tree::new();
+    let home = tree.home(true);
+    let query = || TextQuery {
+        text: "one".into(),
+        regex: false,
+        case: true,
+        word: false,
+        include: Vec::new(),
+        exclude: Vec::new(),
+        ignored: false,
+    };
+    let elsewhere = Some(tree.temp.path().to_string_lossy().into_owned());
+    for ask in [
+        reads("src/main.rs"),
+        FilesAsk::Watch {
+            watch: FileWatchId::derive("elsewhere"),
+            folders: vec![HeldFolder {
+                path: String::new(),
+                stamp: None,
+            }],
+            files: Vec::new(),
+            marks: None,
+        },
+        FilesAsk::Search {
+            search: FileSearchId::derive("elsewhere"),
+            query: query(),
+        },
+    ] {
+        for (top, why) in [
+            (None, FilesWhy::Invalid),
+            (elsewhere.clone(), FilesWhy::Moved),
+        ] {
+            let answer = here(tree.root(), top, ask.clone(), home.clone()).await;
+            let FilesAnswer::Refused { why: said, .. } = answer else {
+                panic!("{ask:?} gave {answer:?}");
+            };
+            assert_eq!(said, why, "{ask:?}");
+        }
+    }
+}
+
+#[test]
+fn a_delete_asked_again_goes_on_with_the_same_one() {
+    let tree = Tree::new();
+    tree.write("a/one", "1");
+    tree.write("b", "b");
+    let undo = FileDeleteId::generate();
+    let delete = || {
+        tree.ask(FilesAsk::Delete {
+            paths: vec!["a".into(), "b".into()],
+            undo,
+        })
+    };
+    assert_eq!(delete(), Ok(FilesAnswer::Done));
+    // Its answer got lost.
+    assert_eq!(delete(), Ok(FilesAnswer::Done));
+    // It stopped after the first one, as when a container's process dies.
+    let store = tree.temp.path().join("data/deleted").join(undo.to_string());
+    fs::rename(store.join("1"), tree.at("b")).unwrap();
+    assert_eq!(delete(), Ok(FilesAnswer::Done));
+    assert_eq!(tree.names(""), ["src"]);
+    tree.undelete(undo).unwrap();
+    assert_eq!(
+        (tree.text("a/one"), tree.text("b")),
+        ("1".into(), "b".into())
+    );
+    // Or before it took anything, with half a note.
+    let undo = FileDeleteId::generate();
+    let store = tree.temp.path().join("data/deleted").join(undo.to_string());
+    fs::create_dir_all(&store).unwrap();
+    fs::write(store.join("note.json"), "{\"root\":").unwrap();
+    let paths = vec!["b".into()];
+    let deleted = tree.ask(FilesAsk::Delete { paths, undo });
+    assert_eq!(deleted, Ok(FilesAnswer::Done));
+    tree.undelete(undo).unwrap();
+    assert_eq!(tree.text("b"), "b");
+}
+
+#[test]
+fn a_stopped_save_leaves_nothing_the_editor_shows_or_finds() {
+    let tree = Tree::new();
+    let left = "src/.maxhq-1a2b3c4d-0123456789ab.new";
+    tree.write(left, "KEY=one");
+    let listed = tree.list("src");
+    let entry = listed.entries.iter().find(|one| left.ends_with(&one.name));
+    assert!(entry.is_some_and(|one| one.secret && one.ignored));
+    assert_eq!(tree.why(reads(left)), FilesWhy::Secret);
+    let ask = FilesAsk::Find {
+        query: "maxhq".into(),
+    };
+    let Ok(FilesAnswer::Matches { matches }) = tree.ask(ask) else {
+        panic!("it looks");
+    };
+    assert_eq!(matches, []);
 }
 
 mod watching {
@@ -878,7 +1043,7 @@ mod watching {
         ask: FilesAsk,
         change: impl FnOnce(),
     ) -> (Vec<String>, Vec<String>) {
-        let waits = tokio::spawn(here(tree.root(), ask, tree.home(true)));
+        let waits = tokio::spawn(here(tree.root(), tree.top(), ask, tree.home(true)));
         tokio::time::sleep(Duration::from_millis(300)).await;
         assert!(!waits.is_finished(), "nothing changed yet");
         change();
@@ -957,7 +1122,8 @@ mod watching {
         let ask = held(&tree, &[], &["src/main.rs"]);
         tree.write("src/main.rs", "x\n");
         let began = Instant::now();
-        let FilesAnswer::Changed { files, .. } = here(tree.root(), ask, tree.home(true)).await
+        let FilesAnswer::Changed { files, .. } =
+            here(tree.root(), tree.top(), ask, tree.home(true)).await
         else {
             panic!("it changed");
         };
@@ -972,7 +1138,7 @@ mod watching {
         let FilesAsk::Watch { watch, .. } = ask else {
             unreachable!()
         };
-        let first = tokio::spawn(here(tree.root(), ask, tree.home(true)));
+        let first = tokio::spawn(here(tree.root(), tree.top(), ask, tree.home(true)));
         tokio::time::sleep(Duration::from_millis(100)).await;
         let last = FilesAsk::Watch {
             watch,
@@ -985,7 +1151,10 @@ mod watching {
             files: Vec::new(),
             marks: false,
         };
-        assert_eq!(here(tree.root(), last, tree.home(true)).await, nothing);
+        assert_eq!(
+            here(tree.root(), tree.top(), last, tree.home(true)).await,
+            nothing
+        );
         let first = tokio::time::timeout(Duration::from_secs(5), first).await;
         assert_eq!(first.expect("it ended").unwrap(), nothing);
     }
@@ -1018,7 +1187,7 @@ mod searching {
                 search,
                 query: query.clone(),
             };
-            match here(tree.root(), ask, tree.home(true)).await {
+            match here(tree.root(), tree.top(), ask, tree.home(true)).await {
                 FilesAnswer::Found {
                     files,
                     done,
@@ -1100,7 +1269,7 @@ mod searching {
                 it.regex = true;
             }),
         };
-        let answer = here(tree.root(), bad, tree.home(true)).await;
+        let answer = here(tree.root(), tree.top(), bad, tree.home(true)).await;
         assert!(matches!(
             answer,
             FilesAnswer::Refused {
@@ -1128,7 +1297,7 @@ mod searching {
                 done,
                 truncated,
                 ..
-            } = here(tree.root(), ask, tree.home(true)).await
+            } = here(tree.root(), tree.top(), ask, tree.home(true)).await
             else {
                 panic!("it searches");
             };
@@ -1188,6 +1357,7 @@ mod boxed {
         let ask = |ask: FilesAsk| {
             editor.ask(InFolder {
                 cwd: tree.root().to_string_lossy().into_owned(),
+                top: tree.top(),
                 ask,
             })
         };
@@ -1213,9 +1383,6 @@ mod boxed {
 #[test]
 #[ignore = "takes minutes: it makes 100,000 files and measures"]
 fn what_the_asks_cost_in_a_big_checkout() {
-    use maxhq_protocol::files::TextQuery;
-    use maxhq_protocol::ids::FileSearchId;
-
     const FOLDERS: usize = 1_000;
     const FILES: usize = 100;
 
@@ -1311,6 +1478,10 @@ fn what_the_asks_cost_in_a_big_checkout() {
         drop(find("modfile9"))
     });
 
+    cost("the composer's look for a path", 5, || {
+        drop(crate::find::find_paths(&tree.root(), "needle"))
+    });
+
     let runtime = tokio::runtime::Runtime::new().unwrap();
     let search = |text: &str| {
         let query = TextQuery {
@@ -1331,7 +1502,7 @@ fn what_the_asks_cost_in_a_big_checkout() {
                     search: id,
                     query: query.clone(),
                 };
-                match here(tree.root(), ask, tree.home(true)).await {
+                match here(tree.root(), tree.top(), ask, tree.home(true)).await {
                     FilesAnswer::Found { files, done, .. } => {
                         if !files.is_empty() {
                             first.get_or_insert(began.elapsed());
@@ -1370,9 +1541,146 @@ fn what_the_asks_cost_in_a_big_checkout() {
     };
     cost("watch for 5 s", 1, || {
         runtime.block_on(async {
-            let waits = here(tree.root(), watch.clone(), tree.home(true));
+            let waits = here(tree.root(), tree.top(), watch.clone(), tree.home(true));
             let waited = tokio::time::timeout(Duration::from_secs(5), waits).await;
             assert!(waited.is_err(), "nothing changed: {waited:?}");
         });
     });
+}
+
+#[cfg(unix)]
+fn mode_of(path: &Path) -> u32 {
+    use std::os::unix::fs::PermissionsExt;
+    fs::symlink_metadata(path).unwrap().permissions().mode() & 0o777
+}
+
+#[cfg(unix)]
+fn set_mode(path: &Path, mode: u32) {
+    use std::os::unix::fs::PermissionsExt;
+    fs::set_permissions(path, fs::Permissions::from_mode(mode)).unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+fn a_delete_to_another_disk_keeps_everything_and_brings_it_back_as_it_was() {
+    use change::tests::on_another_disk;
+
+    let tree = Tree::new();
+    tree.write("mod/cache/a.go", "a");
+    tree.write("mod/cache/sub/b.go", "b");
+    tree.write("mod/.env", "KEY=x");
+    tree.write("mod/run.sh", "x");
+    set_mode(&tree.at("mod/.env"), 0o600);
+    set_mode(&tree.at("mod/run.sh"), 0o750);
+    // As Go leaves its module cache.
+    set_mode(&tree.at("mod/cache/sub"), 0o555);
+    set_mode(&tree.at("mod/cache"), 0o555);
+    let undo = on_another_disk(|| {}, || tree.delete(&["mod"])).unwrap();
+    assert!(!tree.at("mod").exists());
+    assert_eq!(tree.names(""), ["src"], "nothing is left beside it");
+    on_another_disk(|| {}, || tree.undelete(undo)).unwrap();
+    assert_eq!(tree.text("mod/cache/sub/b.go"), "b");
+    assert_eq!(tree.text("mod/.env"), "KEY=x");
+    for (path, mode) in [
+        ("mod/.env", 0o600),
+        ("mod/run.sh", 0o750),
+        ("mod/cache", 0o555),
+        ("mod/cache/sub", 0o555),
+    ] {
+        assert_eq!(mode_of(&tree.at(path)), mode, "{path}");
+    }
+    assert!(!tree
+        .temp
+        .path()
+        .join("data/deleted")
+        .join(undo.to_string())
+        .exists());
+
+    // What an agent adds in that moment stays, with the rest of it.
+    let late = tree.at("mod/run.log");
+    let no = on_another_disk(
+        move || fs::write(late, "late").unwrap(),
+        || tree.delete(&["mod"]),
+    )
+    .unwrap_err();
+    assert_eq!(no.why, FilesWhy::Failed);
+    assert_eq!(tree.text("mod/run.log"), "late");
+    assert_eq!(tree.text("mod/cache/a.go"), "a");
+    assert_eq!(tree.names(""), ["mod", "src"]);
+    for path in ["mod/cache/sub", "mod/cache"] {
+        set_mode(&tree.at(path), 0o755);
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn an_undo_from_another_disk_that_stops_halfway_can_be_done_again() {
+    use change::tests::on_another_disk;
+
+    let tree = Tree::new();
+    tree.write("two/a", "a");
+    tree.write("two/b", "b");
+    let undo = on_another_disk(|| {}, || tree.delete(&["two"])).unwrap();
+    let kept = tree
+        .temp
+        .path()
+        .join("data/deleted")
+        .join(undo.to_string())
+        .join("0");
+    set_mode(&kept.join("b"), 0);
+    let no = on_another_disk(|| {}, || tree.undelete(undo)).unwrap_err();
+    assert_eq!(no.why, FilesWhy::Denied);
+    assert_eq!(tree.names(""), ["src"], "no half of it shows");
+    set_mode(&kept.join("b"), 0o644);
+    on_another_disk(|| {}, || tree.undelete(undo)).unwrap();
+    assert_eq!(
+        (tree.text("two/a"), tree.text("two/b")),
+        ("a".into(), "b".into())
+    );
+}
+
+#[test]
+fn an_edit_that_makes_a_text_binary_is_refused_before_it_lands() {
+    let tree = Tree::new();
+    let text = format!("{}\n\0end", "x".repeat(9_000));
+    tree.write("long", &text);
+    let version = tree.version("long");
+    let edits = vec![LineEdit {
+        from: 0,
+        to: 1,
+        lines: Vec::new(),
+    }];
+    let ask = FilesAsk::Write {
+        path: "long".into(),
+        base: Some(version),
+        edits,
+    };
+    assert_eq!(tree.why(ask), FilesWhy::Binary);
+    assert_eq!(tree.text("long"), text);
+}
+
+#[cfg(unix)]
+#[test]
+fn patterns_behind_a_link_or_a_pipe_arent_read() {
+    let tree = Tree::new();
+    fs::write(tree.temp.path().join("patterns"), "src/\n").unwrap();
+    link("../patterns", &tree.at(".gitignore"));
+    let pipe = Command::new("mkfifo")
+        .arg(tree.at("src/.gitignore"))
+        .status();
+    assert!(pipe.unwrap().success());
+    let (tx, rx) = std::sync::mpsc::channel();
+    let root = tree.root();
+    std::thread::spawn(move || {
+        let ask = FilesAsk::Find {
+            query: "main".into(),
+        };
+        let found = run(&root, root.to_str(), ask, &bare_home());
+        tx.send(found)
+    });
+    let found = rx.recv_timeout(Duration::from_secs(10)).expect("it ends");
+    let FilesAnswer::Matches { matches } = found.unwrap() else {
+        panic!("it finds");
+    };
+    assert_eq!(matches[0].path, "src/main.rs");
 }

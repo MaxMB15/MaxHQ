@@ -28,7 +28,9 @@ use maxhq_protocol::agents::ClientRole;
 use maxhq_protocol::cursor_rules::{CursorRuleCall, CursorRules};
 use maxhq_protocol::files::{FileSide, FilesAnswer, FilesAsk, FilesAt, LineEdit};
 use maxhq_protocol::frame::{self, Frame, FrameDecoder};
-use maxhq_protocol::ids::{AgentId, ClientId, IdempotencyKey, LinkId, SessionId, TerminalId};
+use maxhq_protocol::ids::{
+    AgentId, ClientId, FileDeleteId, IdempotencyKey, LinkId, SessionId, TerminalId,
+};
 use maxhq_protocol::link::{DeviceLink, LinkState, Route};
 use maxhq_protocol::message::{ActionOutcome, ClientHello, ClientInfo, ServerHello};
 use maxhq_protocol::model::{Device, WorkspaceLocation};
@@ -840,10 +842,17 @@ fn a_phone_pairs_with_a_test_instance_over_loopback_and_may_do_everything() {
     let at = FilesAt::Workspace {
         workspace: workspace().expect("it was there"),
     };
-    let files = |what: FilesAsk| match ask(Request::Files { at, ask: what }) {
-        Ok(Response::Files(Some(answer))) => *answer,
-        other => panic!("expected an answer, got {other:?}"),
+    let files_in = |top: Option<String>, what: FilesAsk| {
+        let asked = Request::Files { at, top, ask: what };
+        match ask(asked) {
+            Ok(Response::Files(Some(answer))) => *answer,
+            other => panic!("expected an answer, got {other:?}"),
+        }
     };
+    let FilesAnswer::Opened { root } = files_in(None, FilesAsk::Open) else {
+        panic!("expected it open");
+    };
+    let files = |what: FilesAsk| files_in(Some(root.path.clone()), what);
     let FilesAnswer::Read { part } = files(FilesAsk::Read {
         path: "a.txt".into(),
         side: FileSide::Disk,
@@ -869,11 +878,10 @@ fn a_phone_pairs_with_a_test_instance_over_loopback_and_may_do_everything() {
     );
     let text = || fs::read_to_string(repo.join("a.txt"));
     assert_eq!(text().unwrap(), "one\r\nTWO\r\n");
-    let FilesAnswer::Deleted { undo } = files(FilesAsk::Delete {
-        paths: vec!["a.txt".into()],
-    }) else {
-        panic!("expected it gone");
-    };
+    let undo = FileDeleteId::generate();
+    let paths = vec!["a.txt".into()];
+    let deleted = files(FilesAsk::Delete { paths, undo });
+    assert_eq!(deleted, FilesAnswer::Done);
     assert!(text().is_err());
     assert_eq!(files(FilesAsk::Undelete { undo }), FilesAnswer::Done);
     assert_eq!(text().unwrap(), "one\r\nTWO\r\n");
@@ -964,6 +972,7 @@ fn the_process_that_reads_files_for_the_editor_answers_a_line_each() {
     let folder = world.0.join("folder");
     fs::create_dir_all(&folder).unwrap();
     fs::write(folder.join("a.txt"), "one\n").unwrap();
+    let top = maxhq_core::fs_ext::canonicalize(&folder).unwrap();
     let mut process = world
         .maxd(&["guest", "files"])
         .stdin(Stdio::piped())
@@ -975,7 +984,7 @@ fn the_process_that_reads_files_for_the_editor_answers_a_line_each() {
     let mut from = std::io::BufReader::new(process.stdout.take().unwrap());
     let mut ask = |path: &str| {
         let ask = serde_json::json!({"kind": "read", "path": path, "from": 0, "version": null});
-        let ask = serde_json::json!({"cwd": folder, "ask": ask});
+        let ask = serde_json::json!({"cwd": folder, "top": top, "ask": ask});
         writeln!(to, "{}", serde_json::json!({"req": 7, "ask": ask})).unwrap();
         let mut line = String::new();
         std::io::BufRead::read_line(&mut from, &mut line).unwrap();

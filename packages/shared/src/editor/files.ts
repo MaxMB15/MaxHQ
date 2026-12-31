@@ -26,6 +26,7 @@ import {
 	type LineEdit,
 	MAX_FILE_PART,
 	MAX_LISTED_FOLDERS,
+	MAX_SEARCH_LINES,
 	MAX_WATCHED,
 	type PathMatch,
 	type TextQuery,
@@ -39,15 +40,20 @@ import { linkForDevice } from "../view/select";
 /** The file calls of a data source. */
 export type FileCalls = {
 	/**
-	 * Sends one ask about the files at `at` to their device. Null when its
-	 * maxd is too old to open files.
+	 * Sends one ask about the files at `at` to their device. Each but `open`
+	 * names the top folder it's about, and is refused once the files are in
+	 * another. Null when the device's maxd is too old to open files.
 	 */
-	readonly files: (at: FilesAt, ask: FilesAsk) => Promise<Result<FilesAnswer | null>>;
+	readonly files: (
+		at: FilesAt,
+		top: string | null,
+		ask: FilesAsk
+	) => Promise<Result<FilesAnswer | null>>;
 };
 
 /** The file calls, each one request over `ask`. */
 export const fileCalls = (ask: Ask): FileCalls => ({
-	files: (at, what) => ask({ kind: "files", at, ask: what }),
+	files: (at, top, what) => ask({ kind: "files", at, top, ask: what }),
 });
 
 /** Whether a device's `maxd` opens files for the editor. */
@@ -132,6 +138,7 @@ export type Found = {
 
 /** The files of one checkout. Each call throws [FilesRefused] when the device says no. */
 export type CheckoutFiles = {
+	/** Says where the files are, and has every later call be about that folder. */
 	readonly open: () => Promise<FilesRoot>;
 	/** What the folders hold, one for each, in the order asked. */
 	readonly list: (folders: readonly string[]) => Promise<FolderFiles[]>;
@@ -166,6 +173,8 @@ type AnswerOf<K extends Kind> = Extract<FilesAnswer, { kind: K }>;
 const PARTS_AT_ONCE = 4;
 // How often a read starts over when the file changes under it.
 const READ_TRIES = 4;
+// How often a delete that takes long is asked about.
+const DELETE_TRIES = 6;
 // The waits after a watch that failed, or that says the same again.
 const WAIT_LEAST_MS = 500;
 const WAIT_MOST_MS = 30_000;
@@ -174,10 +183,56 @@ const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, 
 
 const byPath = (a: FoundFile, b: FoundFile) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
 
-/** The files at `at`, over a data source. */
-export const checkoutFiles = (source: FileCalls, at: FilesAt): CheckoutFiles => {
+/**
+ * The files at `at`, over a data source. `moved` hears once that they're in
+ * another folder than the one that was opened. Nothing goes to the device from
+ * then on until `open` says which.
+ */
+export const checkoutFiles = (
+	source: FileCalls,
+	at: FilesAt,
+	moved: (reason: string) => void = () => {}
+): CheckoutFiles => {
+	let root: Promise<FilesRoot> | null = null;
+	let gone: FilesRefused | null = null;
+	const open = (): Promise<FilesRoot> => {
+		const now = send(null, { kind: "open" }, "opened").then((said) => {
+			gone = null;
+			return said.root;
+		});
+		root = now;
+		// The next call asks again.
+		now.catch(() => {
+			if (root === now) root = null;
+		});
+		return now;
+	};
 	const ask = async <K extends Kind>(what: FilesAsk, ...kinds: K[]): Promise<AnswerOf<K>> => {
-		const answer = orThrow(await source.files(at, what));
+		if (gone) throw gone;
+		const about = (root ??= open());
+		const { path } = await about;
+		if (gone) throw gone;
+		try {
+			return await send(path, what, ...kinds);
+		} catch (error) {
+			if (error instanceof FilesRefused && error.why === "moved" && root === about && !gone) {
+				gone = new FilesRefused(
+					"moved",
+					t(
+						"These files are in another folder now. Nothing is saved there until you choose Try again in the Explorer."
+					)
+				);
+				moved(gone.message);
+			}
+			throw gone ?? error;
+		}
+	};
+	const send = async <K extends Kind>(
+		top: string | null,
+		what: FilesAsk,
+		...kinds: K[]
+	): Promise<AnswerOf<K>> => {
+		const answer = orThrow(await source.files(at, top, what));
 		if (!answer)
 			throw new FilesRefused(
 				"too_old",
@@ -215,7 +270,7 @@ export const checkoutFiles = (source: FileCalls, at: FilesAt): CheckoutFiles => 
 	};
 
 	return {
-		open: async () => (await ask({ kind: "open" }, "opened")).root,
+		open,
 		list: async (folders) => {
 			const out: FolderFiles[] = [];
 			while (out.length < folders.length) {
@@ -241,7 +296,21 @@ export const checkoutFiles = (source: FileCalls, at: FilesAt): CheckoutFiles => 
 			(await ask({ kind: "write", path, base, edits: [...edits] }, "written")).facts,
 		makeFolder: (path) => done({ kind: "make_folder", path }),
 		rename: (from, to) => done({ kind: "rename", from, to }),
-		remove: async (paths) => (await ask({ kind: "delete", paths: [...paths] }, "deleted")).undo,
+		remove: async (paths) => {
+			const undo = newUuid();
+			for (let tries = 1; ; tries += 1) {
+				try {
+					await done({ kind: "delete", paths: [...paths], undo });
+					return undo;
+				} catch (error) {
+					// A large one goes on after the wait for it, and asking for the
+					// same one again hears how it went.
+					const slow = error instanceof FilesRefused && error.why === "unreachable";
+					if (!slow || tries === DELETE_TRIES) throw error;
+					await wait(WAIT_LEAST_MS);
+				}
+			}
+		},
 		undelete: (undo) => done({ kind: "undelete", undo }),
 		marks: (trusted) => ask({ kind: "marks", trusted }, "marks", "needs_trust"),
 
@@ -275,7 +344,9 @@ export const checkoutFiles = (source: FileCalls, at: FilesAt): CheckoutFiles => 
 							stuck = JSON.stringify(held()) === JSON.stringify(before);
 						}
 					} catch (error) {
-						if (error instanceof FilesRefused && error.why === "too_old") return;
+						// Opening the files again starts it over.
+						const over = ["too_old", "moved"];
+						if (error instanceof FilesRefused && over.includes(error.why)) return;
 						stuck = true;
 					}
 					pause = stuck ? Math.min(WAIT_MOST_MS, Math.max(WAIT_LEAST_MS, pause * 2)) : 0;
@@ -305,20 +376,29 @@ export const checkoutFiles = (source: FileCalls, at: FilesAt): CheckoutFiles => 
 				failure: null,
 			};
 			const tell = (more: Partial<Found>) => found((all = { ...all, ...more }));
+			const end = () => void ask({ kind: "stop_search", search }, "done").catch(() => {});
 			const run = async () => {
 				while (on && !all.done) {
 					const more = await ask({ kind: "search", search, query }, "found");
 					if (!on) return;
+					// A container could go on for ever, so this counts too.
+					let { lines } = all;
+					const fits = more.files.filter((one) => {
+						const room = one.lines.length > 0 && lines < MAX_SEARCH_LINES;
+						if (room) lines += one.lines.length;
+						return room;
+					});
+					const over = !more.done && lines >= MAX_SEARCH_LINES;
 					tell({
-						files:
-							more.files.length > 0
-								? [...all.files, ...more.files].sort(byPath)
-								: all.files,
-						lines: more.files.reduce((sum, one) => sum + one.lines.length, all.lines),
-						done: more.done,
-						truncated: more.truncated,
+						files: fits.length > 0 ? [...all.files, ...fits].sort(byPath) : all.files,
+						lines,
+						done: more.done || over,
+						truncated: more.truncated || over,
 						secrets: more.secrets,
 					});
+					if (over) return end();
+					// An answer with nothing comes after a wait, or from one that spins.
+					if (more.files.length === 0 && !more.done) await wait(WAIT_LEAST_MS);
 				}
 			};
 			run().catch((error: unknown) => {
@@ -331,7 +411,7 @@ export const checkoutFiles = (source: FileCalls, at: FilesAt): CheckoutFiles => 
 			return () => {
 				if (!on) return;
 				on = false;
-				if (!all.done) void ask({ kind: "stop_search", search }, "done").catch(() => {});
+				if (!all.done) end();
 			};
 		},
 	};

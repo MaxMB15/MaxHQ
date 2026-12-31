@@ -14518,24 +14518,6 @@
           ]
         },
         {
-          "description": "The files and folders are gone.",
-          "type": "object",
-          "properties": {
-            "kind": {
-              "type": "string",
-              "const": "deleted"
-            },
-            "undo": {
-              "description": "What [`FilesAsk::Undelete`] takes.",
-              "type": "string"
-            }
-          },
-          "required": [
-            "kind",
-            "undo"
-          ]
-        },
-        {
           "description": "The files that differ from the last commit.",
           "type": "object",
           "properties": {
@@ -14734,6 +14716,11 @@
           "description": "The file has another version than the ask names, or it's gone.",
           "type": "string",
           "const": "changed"
+        },
+        {
+          "description": "The files are in another folder now than the ask names.",
+          "type": "string",
+          "const": "moved"
         },
         {
           "description": "The path isn't in the files, leads out of them through a link, or is\nin a `.git`.",

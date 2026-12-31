@@ -3720,6 +3720,7 @@ pub(crate) mod tests {
             at: FilesAt::Workspace {
                 workspace: WorkspaceId::derive("w"),
             },
+            top: None,
             ask: FilesAsk::Open,
         };
         for message in [&list, &make, &find, &files] {
@@ -4526,6 +4527,7 @@ pub(crate) mod tests {
             ClientMessage::Files {
                 key: key("files"),
                 at: FilesAt::Workspace { workspace },
+                top: None,
                 ask: FilesAsk::Open,
             },
             ClientMessage::ListFolder {

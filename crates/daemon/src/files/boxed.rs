@@ -29,6 +29,8 @@ const AGENT: &str = "agent";
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub(crate) struct InFolder {
     pub(crate) cwd: String,
+    /// The top folder the ask is about, or none for `Open`.
+    pub(crate) top: Option<String>,
     pub(crate) ask: FilesAsk,
 }
 
@@ -61,7 +63,9 @@ pub(crate) async fn serve(
     to: impl AsyncWrite + Unpin,
     quiet: Duration,
 ) -> std::io::Result<()> {
-    let answer = |InFolder { cwd, ask }| super::here(PathBuf::from(cwd), ask, Home::own(false));
+    let home = Home::own(false);
+    let answer =
+        |InFolder { cwd, top, ask }| super::here(PathBuf::from(cwd), top, ask, home.clone());
     apart::serve::<InContainer, _>(from, to, quiet, answer, || true).await
 }
 
@@ -69,6 +73,9 @@ pub(crate) async fn serve(
 /// whoever started it.
 pub(crate) fn main() -> std::process::ExitCode {
     apart::main::<InContainer>(async {
+        if let Some(data) = Home::own(false).data {
+            tokio::task::spawn_blocking(move || super::mend(&data));
+        }
         serve(tokio::io::stdin(), tokio::io::stdout(), QUIET)
             .await
             .map_err(|err| err.to_string())

@@ -786,7 +786,9 @@ Click **Open in MaxHQ** in an agent's header. Its files show in a column beside 
 - Names git ignores are gray. A lock marks a file that looks like it holds a secret. It opens once you click **Show it**, and Search leaves it out.
 - `⌘P` goes to a file by its name, and `⇧⌘F` searches the text of all of them.
 
-A dot on a tab says the file isn't saved. `⌘S` saves it, and closing it asks. So does closing the window, quitting MaxHQ and an update that restarts it, with one list of every file. Changes you haven't saved don't last through a restart of the app.
+A dot on a tab says the file isn't saved. `⌘S` saves it, and closing it asks. So does closing the window, quitting MaxHQ and an update that restarts it, with one list of every file. Changes you haven't saved don't last through a restart of the app. Deleting an agent asks about its files too. A save keeps who may read, write and run a file, but not its Finder tags or an access list of its own.
+
+Files stay with the folder you opened. When the agent goes to another worktree, or its worktree is removed, the Explorer says **These files are in another folder now**, and nothing you typed is saved there. **Try again** opens the other folder. A file you changed then asks first, as when you both changed the same lines.
 
 **An agent works in the same files.** What it writes shows in the file you have open as it happens, and fades from its color.
 

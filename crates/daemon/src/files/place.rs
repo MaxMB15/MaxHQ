@@ -19,6 +19,7 @@ use maxhq_transfer::beneath::{Dir, FileType, Stamp, Stat};
 
 use super::No;
 use crate::checkout::RelPath;
+use crate::ignores::Ignores;
 
 /// The most links on the way to one file, as systems allow.
 const MOST_LINKS: usize = 40;
@@ -100,16 +101,23 @@ enum Next {
 
 impl Place {
     /// The files around the folder `cwd`: the checkout it's in, or the
-    /// folder itself.
-    pub(super) fn open(cwd: &Path) -> Result<Self, No> {
+    /// folder itself. With `top`, only while that's still their top folder,
+    /// so nothing meant for one checkout lands in another.
+    pub(super) fn open(cwd: &Path, top: Option<&str>) -> Result<Self, No> {
         if !cwd.is_absolute() {
             return Err(No::new(FilesWhy::Invalid, "The folder has no full path."));
         }
         let own = fs_ext::canonicalize(cwd)
             .map_err(|_| No::new(FilesWhy::Missing, "The folder isn't there anymore."))?;
-        let top = git::find_checkout(&own).map(|found| found.root);
-        let git = top.is_some();
-        let path = top.unwrap_or_else(|| own.clone());
+        let checkout = git::find_checkout(&own).map(|found| found.root);
+        let git = checkout.is_some();
+        let path = checkout.unwrap_or_else(|| own.clone());
+        if top.is_some_and(|top| top != path.to_string_lossy()) {
+            return Err(No::new(
+                FilesWhy::Moved,
+                "The files are in another folder now.",
+            ));
+        }
         let folder = (own.strip_prefix(&path).ok())
             .and_then(slashed)
             .unwrap_or_default();
@@ -135,6 +143,11 @@ impl Place {
     /// The top folder's path.
     pub(super) fn path(&self) -> &Path {
         &self.path
+    }
+
+    /// What git ignores in it, which is nothing outside a checkout.
+    pub(super) fn ignores(&self) -> Ignores {
+        Ignores::new(self.git.then(|| self.path.clone()))
     }
 
     /// Whether it's a git checkout.

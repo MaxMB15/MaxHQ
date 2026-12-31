@@ -11,15 +11,16 @@
 use std::fs;
 use std::io::Read;
 use std::path::PathBuf;
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 
 use ignore::gitignore::{Gitignore, GitignoreBuilder};
 use ignore::Match;
 use maxhq_core::git;
+use maxhq_core::secret_names::is_passing;
 use maxhq_transfer::beneath::Dir;
 
 /// The name of the files with patterns.
-const IGNORES: &str = ".gitignore";
+pub(crate) const IGNORES: &str = ".gitignore";
 
 /// The most of one such file that's read.
 const MOST: u64 = 256 * 1024;
@@ -37,7 +38,7 @@ pub(crate) struct Ignores {
     picked: usize,
     /// The patterns that hold everywhere: the repository's `info/exclude`,
     /// then your own.
-    everywhere: OnceLock<[Gitignore; 2]>,
+    everywhere: Arc<OnceLock<[Gitignore; 2]>>,
     /// The folder last asked about, which most of a walk's names share with
     /// the one before.
     folder: String,
@@ -60,7 +61,7 @@ impl Ignores {
         Self {
             top,
             picked: 0,
-            everywhere: OnceLock::new(),
+            everywhere: Arc::default(),
             folder: String::new(),
             way: Vec::new(),
         }
@@ -74,9 +75,24 @@ impl Ignores {
         }
     }
 
+    /// Another one for the same tree, for a thread of its own.
+    pub(crate) fn another(&self) -> Self {
+        Self {
+            top: self.top.clone(),
+            picked: self.picked,
+            everywhere: Arc::clone(&self.everywhere),
+            folder: String::new(),
+            way: Vec::new(),
+        }
+    }
+
     /// Whether git ignores what's at `path`, which goes from the top with `/`
     /// between its parts, or a folder around it.
     pub(crate) fn ignored(&mut self, path: &str, is_folder: bool) -> bool {
+        // What a save leaves behind when it's stopped is no one's work.
+        if path.rsplit('/').next().is_some_and(is_passing) {
+            return true;
+        }
         if self.top.is_none() {
             return false;
         }
@@ -210,8 +226,10 @@ mod tests {
                 assert_eq!(ignores.ignored(path, is_folder), ignored, "{path}");
             }
         }
-        let mut picked = Ignores::new(Some(root.to_owned())).starting_in("out");
+        let mut picked = ignores.another().starting_in("out");
         assert!(!picked.ignored("out/deep", true));
-        assert!(!Ignores::new(None).ignored("x.log", false));
+        let mut nothing = Ignores::new(None);
+        assert!(!nothing.ignored("x.log", false));
+        assert!(nothing.ignored("a/.maxhq-1a2b3c4d-0123456789ab.new", false));
     }
 }

@@ -112,6 +112,7 @@ mod tests {
         let by = |host: PlaceHost, cwd: &str, path: &str| {
             let at = Where {
                 cwd: cwd.into(),
+                top: None,
                 host,
             };
             let mut answer = FilesAnswer::Changed {

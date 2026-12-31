@@ -5,17 +5,21 @@
 // them, whoever asks, and what each answer does.
 
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { type DockviewApi, DockviewReact } from "dockview-react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import { type Services, ServicesProvider, useServices } from "@/app/services";
+import { confirmAndDelete } from "@/app/delete-agents";
 import { ConfirmHost } from "@/components/confirm";
 import { mockSource } from "@/data/mock-source";
+import { editorPanes, editorParams } from "@/layout/editor-tabs";
+import { AGENT_PANE, EDITOR_PANE, panesOf } from "@/layout/panes";
 import * as native from "@/native/leaving";
 import type { FilesAt } from "@maxhq/shared/bindings";
 import type { TextBuffer } from "@maxhq/shared/editor/documents";
 import { NOW } from "@maxhq/shared/test/build";
 
-import { mayLeave } from "./closing";
+import { closeDeleted, mayDelete, mayLeave } from "./closing";
 import { holdSession } from "./sessions";
 
 // Texts without an editor around them, which `type` changes.
@@ -74,7 +78,7 @@ const open = async () => {
 	const services = taken! as Services;
 	await waitFor(() => expect(services.view.getState().view.tables.agent.size).toBeGreaterThan(0));
 	const agent = [...services.view.getState().view.tables.agent.values()].find(
-		(one) => one.parent === null
+		(one) => one.parent === null && one.control === "held"
 	)!.id;
 	const at: FilesAt = { kind: "agent", agent };
 	const { held, release } = holdSession(services, at);
@@ -84,7 +88,7 @@ const open = async () => {
 	for (const path of FILES) await act(() => documents.open(path));
 	const dirty = () =>
 		[...documents.store.getState().open.values()].filter((doc) => doc.dirty).length;
-	return { services, documents, dirty };
+	return { services, documents, dirty, at };
 };
 
 const press = async (name: string) => fireEvent.click(await screen.findByRole("button", { name }));
@@ -146,4 +150,67 @@ it("asks about a file you dropped only once you type in it again", async () => {
 	const again = mayLeave(services);
 	await press("Cancel");
 	expect(await again).toBe(false);
+});
+
+/** The window's panes, with the two files in tabs of theirs. */
+const inTabs = (services: Services, at: FilesAt) => {
+	let api: DockviewApi | undefined;
+	const nothing = { [AGENT_PANE]: () => null, [EDITOR_PANE]: () => null };
+	render(
+		<DockviewReact
+			components={nothing}
+			tabComponents={nothing}
+			onReady={(event) => {
+				api = event.api;
+			}}
+		/>
+	);
+	const panes = panesOf(services);
+	stops.push(panes.attach(api!));
+	act(() => {
+		for (const path of FILES) panes.openEditor({ at, path }, {});
+	});
+	return () => editorPanes(api!).map((pane) => editorParams(pane)!.path);
+};
+
+it("asks about unsaved files before their agent is deleted, and then closes its tabs", async () => {
+	const { services, dirty, at } = await open();
+	const tabs = inTabs(services, at);
+	expect(tabs()).toEqual(FILES);
+	type(FILES[0]!, "one");
+	const id = at.kind === "agent" ? at.agent : "";
+	const agent = () => services.view.getState().view.tables.agent.get(id);
+
+	const stays = confirmAndDelete(services, [agent()!]);
+	await press("Delete");
+	const dialog = await screen.findByText("Save the changes to 1 file?");
+	expect(dialog).toBeInTheDocument();
+	await press("Cancel");
+	expect(await stays).toEqual([]);
+	expect(agent()).toBeDefined();
+	expect(dirty()).toBe(1);
+	expect(tabs()).toEqual(FILES);
+
+	const goes = confirmAndDelete(services, [agent()!]);
+	await press("Delete");
+	await press("Save all");
+	await act(async () => expect(await goes).toEqual([]));
+	expect(dirty()).toBe(0);
+	expect(agent()).toBeUndefined();
+	expect(tabs()).toEqual([]);
+});
+
+it("asks only about the files of the agents that go", async () => {
+	const { services } = await open();
+	type(FILES[0]!, "one");
+	expect(await mayDelete(services, new Set(["someone-else"]))).toBe(true);
+	expect(screen.queryByRole("alertdialog")).toBeNull();
+});
+
+it("keeps a tab with text you'd lose when its agent went another way", async () => {
+	const { services, at } = await open();
+	const tabs = inTabs(services, at);
+	type(FILES[0]!, "one");
+	act(() => closeDeleted(services, new Set([at.kind === "agent" ? at.agent : ""])));
+	expect(tabs()).toEqual([FILES[0]]);
 });

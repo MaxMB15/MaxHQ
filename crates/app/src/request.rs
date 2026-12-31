@@ -1316,8 +1316,13 @@ pub enum Request {
     MakeFolder { device: DeviceId, path: String },
     /// Reads, writes, watches or searches the files of an agent's or a
     /// workspace's checkout, on its device, for the editor. Null when the
-    /// device's `maxd` is too old to.
-    Files { at: FilesAt, ask: FilesAsk },
+    /// device's `maxd` is too old to. `top` is the top folder the ask is
+    /// about, which every ask but `open` names.
+    Files {
+        at: FilesAt,
+        top: Option<String>,
+        ask: FilesAsk,
+    },
     // Sessions. Each goes to the device of the agent it's for, and a
     // `maxd` before protocol 48 refuses it.
     /// Runs a command typed after `!` in the agent's session, or with
@@ -3895,8 +3900,8 @@ impl<C: Connector> App<C> {
                 let action = ClientMessage::MakeFolder { key, device, path };
                 Response::MakeFolder(devices.act(action).await?)
             }
-            Request::Files { at, ask } => {
-                let action = ClientMessage::Files { key, at, ask };
+            Request::Files { at, top, ask } => {
+                let action = ClientMessage::Files { key, at, top, ask };
                 match devices.act_unless_old(action).await? {
                     None => Response::Files(None),
                     Some(ActionOutcome::Files { answer }) => Response::Files(Some(answer)),

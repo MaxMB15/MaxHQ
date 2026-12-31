@@ -304,6 +304,7 @@ pub(super) fn edited(bytes: &[u8], edits: &[LineEdit]) -> Result<Vec<u8>, No> {
         encoding,
         before: None,
         last: counts.usual(),
+        ended: usize::MAX,
     };
     out.bytes.reserve(body.len());
     let mut lines = Lines::of(body, encoding);
@@ -352,13 +353,21 @@ struct Out {
     before: Option<Option<Ending>>,
     /// The ending put in last.
     last: Ending,
+    /// How long it was once that was in.
+    ended: usize,
 }
 
 impl Out {
     fn next(&mut self, ending: Option<Ending>) -> Result<(), No> {
         if let Some(before) = self.before.replace(ending) {
-            self.last = before.unwrap_or(self.last);
+            let next = before.unwrap_or(self.last);
+            // With nothing in the line, a CR before it and an LF after it
+            // would read as one ending.
+            let joins =
+                self.ended == self.bytes.len() && (self.last, next) == (Ending::Cr, Ending::Lf);
+            self.last = if joins { Ending::Cr } else { next };
             encode(self.last.text(), self.encoding, &mut self.bytes)?;
+            self.ended = self.bytes.len();
         }
         Ok(())
     }
@@ -508,6 +517,43 @@ mod tests {
                 let after = read(&edited(file, edits).unwrap()).unwrap();
                 assert_eq!(after.text, lines.join("\n"), "{file:?} {edits:?}");
                 assert_eq!(after.encoding, before.encoding);
+            }
+        }
+    }
+
+    #[test]
+    fn no_edit_joins_the_lines_around_it() {
+        // A lone CR and a lone LF make one ending once nothing is between.
+        let new = edited(b"x\ry\n\nz", &[edit(1, 2, &[])]).unwrap();
+        assert_eq!(read(&new).unwrap().text, "x\n\nz");
+        // Every way to put a few endings and edits together.
+        let endings = ["\n", "\r", "\r\n"];
+        for mix in 0..81 {
+            let ending = |n: u32| endings[mix / 3usize.pow(n) % 3];
+            for blank in 0..16 {
+                let mut old = String::new();
+                for n in 0..4u32 {
+                    old += if blank >> n & 1 == 1 { "" } else { "a" };
+                    old += ending(n);
+                }
+                let before = read(old.as_bytes()).unwrap();
+                let was: Vec<&str> = before.text.split('\n').collect();
+                for from in 0..was.len() {
+                    for to in from..=was.len() {
+                        for with in [&[][..], &[""], &["b"], &["", ""]] {
+                            let mut want = was.clone();
+                            want.splice(from..to, with.iter().copied());
+                            let (at, end) = (u32::try_from(from), u32::try_from(to));
+                            let edits = [edit(at.unwrap(), end.unwrap(), with)];
+                            let new = edited(old.as_bytes(), &edits).unwrap();
+                            assert_eq!(
+                                read(&new).unwrap().text,
+                                want.join("\n"),
+                                "{old:?} {edits:?}"
+                            );
+                        }
+                    }
+                }
             }
         }
     }

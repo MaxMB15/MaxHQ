@@ -19,7 +19,7 @@ use maxhq_protocol::find::MAX_PATH_MATCHES;
 use super::No;
 use crate::checkout::RelPath;
 
-/// The most bytes of a stamp, a version or an undo's name.
+/// The most bytes of a stamp or a version.
 const MAX_STAMP: usize = 200;
 
 /// The most characters of a reason or a setting.
@@ -110,11 +110,11 @@ fn fits(ask: &FilesAsk, mut answer: FilesAnswer) -> Option<FilesAnswer> {
         (
             FilesAsk::MakeFolder { .. }
             | FilesAsk::Rename { .. }
+            | FilesAsk::Delete { .. }
             | FilesAsk::Undelete { .. }
             | FilesAsk::StopSearch { .. },
             FilesAnswer::Done,
         ) => true,
-        (FilesAsk::Delete { .. }, FilesAnswer::Deleted { undo }) => undo.len() <= MAX_STAMP,
         (FilesAsk::Marks { .. }, FilesAnswer::Marks { marks, stamp, .. }) => {
             marks.len() <= MAX_FILE_MARKS
                 && stamp.len() <= MAX_STAMP
@@ -152,6 +152,7 @@ fn fits(ask: &FilesAsk, mut answer: FilesAnswer) -> Option<FilesAnswer> {
             files.iter().map(|file| file.lines.len()).sum::<usize>() <= MAX_SEARCH_LINES
                 && files.iter().all(|file| {
                     plain(&file.path)
+                        && !file.lines.is_empty()
                         && file.lines.iter().all(|line| {
                             let units = line.text.encode_utf16().count();
                             units <= MAX_FOUND_TEXT

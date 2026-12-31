@@ -1088,6 +1088,7 @@ async fn a_peer_link_carries_only_calls_wakes_and_answers() {
             at: maxhq_protocol::files::FilesAt::Agent {
                 agent: AgentId::derive("lead"),
             },
+            top: None,
             ask: maxhq_protocol::files::FilesAsk::Open,
         },
         // Its buttons run as you.

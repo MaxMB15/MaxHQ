@@ -26,8 +26,9 @@ mod text;
 mod watch;
 mod whose;
 
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, LazyLock};
+use std::sync::{Arc, Condvar, LazyLock, Mutex, PoisonError};
 use std::time::Duration;
 
 use maxhq_protocol::files::{FilesAnswer, FilesAsk, FilesWhy, WATCH_WAIT_SECS};
@@ -53,6 +54,13 @@ pub(crate) const GUEST_WAIT: Duration = Duration::from_secs(WATCH_WAIT_SECS as u
 /// How many asks read or write at once. One whose disk hangs keeps its turn.
 const AT_ONCE: usize = 8;
 
+/// How long an ask waits for one before it that changes the same thing. It
+/// ends sooner than the wait for its answer, so it keeps no turn.
+const SAME_IN: Duration = Duration::from_secs(8);
+
+/// The data folder's folder for notes of the saves underway.
+const SAVING: &str = "saving";
+
 /// How many times git runs at once here.
 const GIT_AT_ONCE: usize = 2;
 
@@ -69,6 +77,46 @@ static GIT_TURNS: LazyLock<Arc<Semaphore>> =
 /// The last answers to asks that changed something, so a resend after a
 /// dropped connection gets the first one, not "it changed".
 static CHANGED: LazyLock<Answers> = LazyLock::new(|| Answers::new(KEPT));
+
+/// Clears up after the saves that `maxd` stopped in the middle of, in the
+/// data folder `data`. Its own ones may go on meanwhile.
+pub(crate) fn mend(data: &Path) {
+    crate::saves::mend_yours(&data.join(SAVING));
+}
+
+/// A thing's turn to change, one at a time for each path.
+struct Turn(PathBuf);
+
+static CHANGING: LazyLock<(Mutex<HashSet<PathBuf>>, Condvar)> = LazyLock::new(Default::default);
+
+impl Turn {
+    /// Waits for the turn, or gives up after `most`.
+    fn take(path: PathBuf, most: Duration) -> Option<Self> {
+        let (changing, freed) = &*CHANGING;
+        let held = changing.lock().unwrap_or_else(PoisonError::into_inner);
+        let (mut held, _) = freed
+            .wait_timeout_while(held, most, |held| held.contains(&path))
+            .unwrap_or_else(PoisonError::into_inner);
+        held.insert(path.clone()).then(|| Self(path))
+    }
+}
+
+impl Drop for Turn {
+    fn drop(&mut self) {
+        let (changing, freed) = &*CHANGING;
+        let mut held = changing.lock().unwrap_or_else(PoisonError::into_inner);
+        held.remove(&self.0);
+        freed.notify_all();
+    }
+}
+
+/// What an ask says when another one is still at the same thing.
+fn still_at_it() -> No {
+    No::new(
+        FilesWhy::Unreachable,
+        "It's still being done. Try again in a moment.",
+    )
+}
 
 /// Why an ask is refused.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -98,6 +146,8 @@ impl From<No> for FilesAnswer {
 /// What an ask is about: a folder on this device or in a container.
 pub(crate) struct Where {
     pub(crate) cwd: PathBuf,
+    /// The top folder it's about, or none for `Open`.
+    pub(crate) top: Option<String>,
     pub(crate) host: PlaceHost,
 }
 
@@ -112,10 +162,14 @@ pub(crate) async fn answer(
     let changes = ask.changes();
     let work = async move {
         let mut answer = match at.host {
-            PlaceHost::Local => here(at.cwd.clone(), ask, Home::own(true)).await,
+            PlaceHost::Local => here(at.cwd.clone(), at.top.clone(), ask, Home::own(true)).await,
             PlaceHost::Guest { workspace } => {
-                let cwd = at.cwd.to_string_lossy().into_owned();
-                match places.files(workspace, cwd, ask.clone()).await {
+                let asked = boxed::InFolder {
+                    cwd: at.cwd.to_string_lossy().into_owned(),
+                    top: at.top.clone(),
+                    ask: ask.clone(),
+                };
+                match places.files(workspace, asked).await {
                     Ok(answer) => checked::checked(&ask, answer),
                     Err(reason) => No::new(FilesWhy::Unreachable, reason).into(),
                 }
@@ -168,13 +222,26 @@ impl Home {
     pub(crate) fn own(asks: bool) -> Self {
         Self {
             asks,
-            data: maxhq_core::paths::data_dir(),
+            // A test never leaves anything in this device's own.
+            data: maxhq_core::paths::data_dir().filter(|_| !cfg!(test)),
         }
     }
 }
 
-/// Answers an ask about the files around `cwd` on this system.
-pub(crate) async fn here(cwd: PathBuf, ask: FilesAsk, home: Home) -> FilesAnswer {
+/// Answers an ask about the files around `cwd` on this system, whose top
+/// folder is `top`.
+pub(crate) async fn here(
+    cwd: PathBuf,
+    top: Option<String>,
+    ask: FilesAsk,
+    home: Home,
+) -> FilesAnswer {
+    // Opening is what says which folder it is.
+    let top = match (&ask, top) {
+        (FilesAsk::Open, _) => None,
+        (_, None) => return No::new(FilesWhy::Invalid, "The ask names no folder.").into(),
+        (_, top) => top,
+    };
     let long = matches!(ask, FilesAsk::Read { from: 0, .. });
     let names = matches!(ask, FilesAsk::Find { .. });
     let prunes = match ask {
@@ -200,16 +267,16 @@ pub(crate) async fn here(cwd: PathBuf, ask: FilesAsk, home: Home) -> FilesAnswer
                 files,
                 marks,
             };
-            watch::wait(cwd, watch, held).await
+            watch::wait((cwd, top), watch, held).await
         }
-        FilesAsk::Search { search, query } => search::search(cwd, search, query).await,
+        FilesAsk::Search { search, query } => search::search((cwd, top), search, query).await,
         ask => {
             let (turns, within) = if uses_git(&ask) {
                 (&GIT_TURNS, READ_WITHIN)
             } else {
                 (&TURNS, ANSWER_IN)
             };
-            let work = move || Ok(run(&cwd, ask, &home));
+            let work = move || Ok(run(&cwd, top.as_deref(), ask, &home));
             in_turn(turns, within, TOO_LONG, work)
                 .await
                 .unwrap_or_else(|reason| Err(No::new(FilesWhy::Unreachable, reason)))
@@ -245,8 +312,8 @@ fn uses_git(ask: &FilesAsk) -> bool {
 }
 
 /// Does what an ask that answers at once asks. This blocks.
-fn run(cwd: &Path, ask: FilesAsk, home: &Home) -> Result<FilesAnswer, No> {
-    let place = place::Place::open(cwd)?;
+fn run(cwd: &Path, top: Option<&str>, ask: FilesAsk, home: &Home) -> Result<FilesAnswer, No> {
+    let place = place::Place::open(cwd, top)?;
     let asks = home.asks;
     let data = || {
         home.data.as_deref().ok_or_else(|| {
@@ -281,7 +348,7 @@ fn run(cwd: &Path, ask: FilesAsk, home: &Home) -> Result<FilesAnswer, No> {
             )?,
         },
         FilesAsk::Write { path, base, edits } => FilesAnswer::Written {
-            facts: edit::write(&place, &path, base.as_deref(), &edits)?,
+            facts: edit::write(&place, home.data.as_deref(), &path, base.as_deref(), &edits)?,
         },
         FilesAsk::MakeFolder { path } => {
             change::make_folder(&place, &path)?;
@@ -291,11 +358,12 @@ fn run(cwd: &Path, ask: FilesAsk, home: &Home) -> Result<FilesAnswer, No> {
             change::rename(&place, &from, &to)?;
             FilesAnswer::Done
         }
-        FilesAsk::Delete { paths } => FilesAnswer::Deleted {
-            undo: change::delete(&place, data()?, &paths)?,
-        },
+        FilesAsk::Delete { paths, undo } => {
+            change::delete(&place, data()?, &paths, undo)?;
+            FilesAnswer::Done
+        }
         FilesAsk::Undelete { undo } => {
-            change::undelete(&place, data()?, &undo)?;
+            change::undelete(&place, data()?, undo)?;
             FilesAnswer::Done
         }
         FilesAsk::Marks { trusted } => marks::marks(&place, trusted.as_deref(), asks)?,

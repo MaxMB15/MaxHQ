@@ -43,6 +43,7 @@ use super::{
     github_repo, same_url, socket_path, Checkout, CodexTokens, Config, GithubTokens, GitlabTokens,
     GuestFiles, GuestSender, GuestTunnels, Guests, Upgrader,
 };
+use crate::files::boxed::InFolder;
 use crate::incus::InstanceName;
 use crate::session::clock::BoxFuture;
 use crate::session::fake::FakeHolders;
@@ -1543,18 +1544,30 @@ async fn the_editors_asks_go_to_the_guest_that_has_the_files() {
         secret: false,
     };
     // Nothing in the answer is checked here. `files::answer` does that.
-    let read = host
-        .guests
-        .files(workspace, "/path/to/work".into(), ask.clone());
+    let read = host.guests.files(
+        workspace,
+        InFolder {
+            cwd: "/path/to/work/src".into(),
+            top: Some("/path/to/work".into()),
+            ask: ask.clone(),
+        },
+    );
     let sent = FilesAnswer::Refused {
         why: FilesWhy::Missing,
         reason: "It isn't there.".into(),
     };
     let answer = async {
-        let HostToGuest::Files { req, cwd, ask: got } = peer.recv().await else {
+        let HostToGuest::Files {
+            req,
+            cwd,
+            top,
+            ask: got,
+        } = peer.recv().await
+        else {
             panic!("expected the ask");
         };
-        assert_eq!((cwd.as_str(), got), ("/path/to/work", ask.clone()));
+        assert_eq!((cwd.as_str(), got), ("/path/to/work/src", ask.clone()));
+        assert_eq!(top.as_deref(), Some("/path/to/work"));
         let answer = Box::new(sent.clone());
         peer.send(&GuestToHost::Filed { req, answer }).await;
     };

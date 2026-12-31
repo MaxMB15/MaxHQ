@@ -17,7 +17,6 @@ use std::time::Duration;
 use futures::StreamExt;
 use maxhq_hold::RunAs;
 use maxhq_protocol::changes::ChangesAsk;
-use maxhq_protocol::files::FilesAsk;
 use maxhq_protocol::frame::EncodeError;
 use maxhq_protocol::guest::{
     GuestLaunch, GuestToHost, HolderEvent, HostToGuest, SessionFork, TokenReply, TokenWant,
@@ -520,7 +519,9 @@ impl Relay {
             HostToGuest::FindPaths { req, cwd, query } => self.find_paths(req, cwd, query),
             HostToGuest::CheckFiles { req, paths } => self.check_files(req, paths),
             HostToGuest::ReadChanges { req, cwd, ask } => self.read_changes(req, cwd, ask),
-            HostToGuest::Files { req, cwd, ask } => self.files(req, cwd, ask),
+            HostToGuest::Files { req, cwd, top, ask } => {
+                self.files(req, InFolder { cwd, top, ask })
+            }
             HostToGuest::ForkSession { req, fork } => self.fork_session(req, fork),
             HostToGuest::Work { req, step } => self.work(req, step),
             HostToGuest::ListProcesses { req, holder } => self.processes(req, holder),
@@ -942,11 +943,11 @@ impl Relay {
     }
 
     /// Answers for the editor, as user `agent`.
-    fn files(&mut self, req: u64, cwd: String, ask: FilesAsk) {
+    fn files(&mut self, req: u64, asked: InFolder) {
         let editor = self.guest.editor.clone();
         let outbox = self.outbox.clone();
         self.tasks.spawn(async move {
-            let answer = Box::new(editor.ask(InFolder { cwd, ask }).await);
+            let answer = Box::new(editor.ask(asked).await);
             let _ = outbox.send(&GuestToHost::Filed { req, answer }).await;
         });
     }

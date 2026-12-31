@@ -14,6 +14,11 @@
 //! every system, and an empty one is the top itself. An absolute path, a
 //! `..`, a link that leads out and anything in a `.git` are refused.
 //!
+//! That folder can become another one later: the agent moves, its worktree
+//! goes, or a `git init` makes a checkout in between. So every other ask names
+//! the one it's about, and once the files are elsewhere it answers
+//! [`FilesWhy::Moved`]. Nothing meant for one checkout lands in another.
+//!
 //! **Versions.** A file's version stands for its bytes, so a file that was
 //! only touched, or written again as it was, keeps its version. A write says
 //! which version it started from and never lands on another one. So neither
@@ -37,7 +42,7 @@ use serde::{Deserialize, Serialize};
 use specta::Type;
 
 use crate::find::PathMatch;
-use crate::ids::{AgentId, FileSearchId, FileWatchId, WorkspaceId};
+use crate::ids::{AgentId, FileDeleteId, FileSearchId, FileWatchId, WorkspaceId};
 use crate::time::Timestamp;
 
 /// The most bytes of a file the editor opens or writes, 8 MiB.
@@ -160,17 +165,21 @@ pub enum FilesAsk {
         to: String,
     },
     /// Deletes files and folders. The device keeps them a while, so it can
-    /// be undone. Answers [`FilesAnswer::Deleted`].
+    /// be undone. Asked again with the same `undo`, it goes on with the same
+    /// delete, so one that took too long to answer isn't lost. Answers
+    /// [`FilesAnswer::Done`].
     Delete {
         /// What to delete, at most [`MAX_DELETED_PATHS`].
         paths: Vec<String>,
+        /// Names this delete, for [`FilesAsk::Undelete`].
+        undo: FileDeleteId,
     },
     /// Puts back what a [`FilesAsk::Delete`] took. What has a new file in its
     /// place stays deleted, and the answer says so. Answers
     /// [`FilesAnswer::Done`].
     Undelete {
-        /// The [`FilesAnswer::Deleted`]'s `undo`.
-        undo: String,
+        /// The delete's `undo`.
+        undo: FileDeleteId,
     },
     /// Which files differ from the last commit. Answers
     /// [`FilesAnswer::Marks`], or [`FilesAnswer::NeedsTrust`].
@@ -322,11 +331,6 @@ pub enum FilesAnswer {
     },
     /// It's done.
     Done,
-    /// The files and folders are gone.
-    Deleted {
-        /// What [`FilesAsk::Undelete`] takes.
-        undo: String,
-    },
     /// The files that differ from the last commit.
     Marks {
         /// The files, by path, at most [`MAX_FILE_MARKS`]. None for a folder
@@ -395,6 +399,8 @@ pub enum FilesWhy {
     Exists,
     /// The file has another version than the ask names, or it's gone.
     Changed,
+    /// The files are in another folder now than the ask names.
+    Moved,
     /// The path isn't in the files, leads out of them through a link, or is
     /// in a `.git`.
     Outside,
@@ -640,6 +646,7 @@ mod tests {
             at: FilesAt::Agent {
                 agent: AgentId::derive("a"),
             },
+            top: Some("/home/me/work".into()),
             ask,
         }
     }
@@ -662,6 +669,7 @@ mod tests {
         let wire = serde_json::to_value(&write).unwrap();
         assert_eq!(wire["type"], "files");
         assert_eq!(wire["at"]["kind"], "agent");
+        assert_eq!(wire["top"], "/home/me/work");
         assert_eq!(
             wire["ask"],
             json!({

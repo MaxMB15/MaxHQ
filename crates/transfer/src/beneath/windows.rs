@@ -287,6 +287,11 @@ impl Stat {
         false
     }
 
+    /// Windows has no mode bits.
+    pub fn mode(&self) -> Option<u32> {
+        None
+    }
+
     /// What changes when the file does.
     pub fn stamp(&self) -> Stamp {
         Stamp {
@@ -549,7 +554,7 @@ pub fn stat_file(file: &File) -> io::Result<Stat> {
 
 /// Renames `from` in `from_dir` to `to` in `to_dir`, the link itself if it's
 /// one. With POSIX semantics the name it replaces may be open.
-pub fn rename(
+fn renamed(
     from_dir: &Handle,
     from: &OsStr,
     to_dir: &Handle,
@@ -578,9 +583,14 @@ pub fn rename(
     }
 }
 
-/// Renames `from` to `to` in `dir` unless `to` is taken.
-pub fn rename_new(dir: &Handle, from: &OsStr, to: &OsStr) -> io::Result<()> {
-    rename(dir, from, dir, to, false)
+/// Renames `from` to `to` in `to_dir`, which replaces what's there.
+pub fn rename(from_dir: &Handle, from: &OsStr, to_dir: &Handle, to: &OsStr) -> io::Result<()> {
+    renamed(from_dir, from, to_dir, to, true)
+}
+
+/// Renames `from` to `to` in `to_dir` unless `to` is taken.
+pub fn rename_new(from_dir: &Handle, from: &OsStr, to_dir: &Handle, to: &OsStr) -> io::Result<()> {
+    renamed(from_dir, from, to_dir, to, false)
 }
 
 /// Windows can't have two files change places in one step.
@@ -734,7 +744,7 @@ pub fn symlink(target: &OsStr, dir: &Handle, name: &OsStr) -> io::Result<()> {
         // Not the link just made, so not this call's to remove.
         _ => return Err(os_error(ERROR_CANT_ACCESS_FILE)),
     }
-    let moved = rename(dir, &temp, dir, name, false);
+    let moved = rename_new(dir, &temp, dir, name);
     if moved.is_err() {
         let _ = unlink(dir, &temp, false);
     }

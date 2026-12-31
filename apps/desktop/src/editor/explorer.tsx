@@ -767,7 +767,7 @@ export const Explorer = ({
 		return (
 			<div className="flex flex-col items-start gap-2 px-3 py-2">
 				<p className="text-[12px] wrap-anywhere text-muted-foreground">{state.failure}</p>
-				<Button size="sm" onClick={() => void explorer.start()}>
+				<Button size="sm" onClick={() => void session.start()}>
 					{t("Try again")}
 				</Button>
 			</div>

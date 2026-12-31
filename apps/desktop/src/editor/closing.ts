@@ -9,13 +9,15 @@
 import type { Services } from "@/app/services";
 import { requestAnswer } from "@/components/confirm";
 import { answerLeaving, saysUnsaved } from "@/native/leaving";
-import type { FilesAt } from "@maxhq/shared/bindings";
+import { editorPanes, editorParams } from "@/layout/editor-tabs";
+import { panesOf } from "@/layout/panes";
+import type { AgentId, FilesAt } from "@maxhq/shared/bindings";
 import type { TextBuffer } from "@maxhq/shared/editor/documents";
 import { nameOf } from "@maxhq/shared/folders/path";
 import { t } from "@maxhq/shared/i18n";
 import { perSource } from "@maxhq/shared/lib/per-source";
 
-import { panesShowing, sessionAt, unsavedFiles, watchUnsaved } from "./sessions";
+import { keyOf, panesShowing, sessionAt, unsavedFiles, watchUnsaved } from "./sessions";
 
 /** Asks about a file's unsaved changes before its last tab closes. Resolves with whether it may. */
 export const mayClose = async (services: Services, at: FilesAt, path: string): Promise<boolean> => {
@@ -52,12 +54,12 @@ const leavingOf = perSource<Services, Leaving>(() => ({
 const bufferOf = ({ session, path }: ReturnType<typeof unsavedFiles>[number]) =>
 	session.documents.store.getState().open.get(path)?.buffer ?? null;
 
-// The unsaved files you haven't said to drop.
-const toAskAbout = (services: Services) => {
+// The unsaved files you haven't said to drop, of the checkouts `of` takes.
+const toAskAbout = (services: Services, of: (at: FilesAt) => boolean = () => true) => {
 	const { dropped } = leavingOf(services);
 	return unsavedFiles(services).filter((file) => {
 		const buffer = bufferOf(file);
-		return buffer === null || !dropped.has(buffer);
+		return of(file.at) && (buffer === null || !dropped.has(buffer));
 	});
 };
 
@@ -78,8 +80,8 @@ const drop = (services: Services, files: ReturnType<typeof unsavedFiles>): void 
 	leaving.look();
 };
 
-const ask = async (services: Services): Promise<boolean> => {
-	const files = toAskAbout(services);
+const ask = async (services: Services, of?: (at: FilesAt) => boolean): Promise<boolean> => {
+	const files = toAskAbout(services, of);
 	if (files.length === 0) return true;
 	const answer = await requestAnswer(services, {
 		title: t("Save the changes to {{count, number}} files?", { count: files.length }),
@@ -100,7 +102,25 @@ const ask = async (services: Services): Promise<boolean> => {
 	await Promise.all(files.map(({ session, path }) => session.documents.save(path)));
 	// One that didn't save says why on its tab, and what you typed meanwhile
 	// isn't saved either.
-	return toAskAbout(services).length === 0;
+	return toAskAbout(services, of).length === 0;
+};
+
+/**
+ * Asks about the unsaved files of agents that are about to go, since nothing
+ * reaches them after. Resolves with whether they may.
+ */
+export const mayDelete = (services: Services, agents: ReadonlySet<AgentId>): Promise<boolean> =>
+	ask(services, (at) => at.kind === "agent" && agents.has(at.agent));
+
+/** Closes the files of agents that are gone, but for text you'd lose. */
+export const closeDeleted = (services: Services, agents: ReadonlySet<AgentId>): void => {
+	const api = panesOf(services).api();
+	const unsaved = new Set(toAskAbout(services).map(({ at, path }) => `${keyOf(at)}\n${path}`));
+	for (const pane of api ? editorPanes(api) : []) {
+		const { at, path } = editorParams(pane)!;
+		if (at.kind === "agent" && agents.has(at.agent) && !unsaved.has(`${keyOf(at)}\n${path}`))
+			pane.api.close();
+	}
 };
 
 /**

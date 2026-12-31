@@ -126,7 +126,14 @@ impl Manager {
 
     /// Answers `Files`, for the editor: in the agent's or the workspace's
     /// folder where it is, on this device or through its container's guest.
-    pub(super) fn files(&mut self, conn: u64, key: IdempotencyKey, at: FilesAt, ask: FilesAsk) {
+    pub(super) fn files(
+        &mut self,
+        conn: u64,
+        key: IdempotencyKey,
+        at: FilesAt,
+        top: Option<String>,
+        ask: FilesAsk,
+    ) {
         let folder = match at {
             FilesAt::Agent { agent } => self.folder_of(agent),
             FilesAt::Workspace { workspace } => {
@@ -139,6 +146,7 @@ impl Manager {
         };
         let at = files::Where {
             cwd: folder.cwd,
+            top,
             host: folder.host,
         };
         let answer = files::answer(self.places.clone(), self.edits.clone(), at, key, ask);

@@ -82,7 +82,17 @@ pub fn looks_secret(path: &str) -> bool {
     let in_one = folders.split('/').any(|folder| {
         holds_secrets(folder) && !(ALSO_CODE.contains(&folder) && CODE.contains(&end))
     });
-    in_one || holds_secrets(name) || is_project_secret(name, end)
+    in_one || holds_secrets(name) || is_project_secret(name, end) || path.split('/').any(is_passing)
+}
+
+/// Whether a lower-cased `name` is one MaxHQ gives a file for the moment it
+/// changes places with another. It says nothing of what's in it, which may be
+/// a secret's new text, and nobody means to keep it.
+pub fn is_passing(name: &str) -> bool {
+    name.starts_with(".maxhq-")
+        && [".part", ".new", ".old", ".aside"]
+            .iter()
+            .any(|end| name.ends_with(end))
 }
 
 /// The name to judge the file `name` by. An env file's template, such as

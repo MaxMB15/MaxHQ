@@ -206,6 +206,7 @@ const checkout = (now: () => Timestamp, untrusted: boolean) => {
 	const files = seedFiles(now());
 	const folders = new Set([...files.keys()].flatMap(foldersAround));
 	const trash = new Map<string, Map<string, MockFile>>();
+	let top = "/Users/me/code/example-app";
 	const writers = new Map<string, AgentId>();
 	const waiting = new Map<string, { readonly look: () => void; readonly end: () => void }>();
 
@@ -434,13 +435,15 @@ const checkout = (now: () => Timestamp, untrusted: boolean) => {
 		told();
 	};
 
-	const answer = async (ask: FilesAsk): Promise<FilesAnswer> => {
+	const answer = async (about: string | null, ask: FilesAsk): Promise<FilesAnswer> => {
+		if (ask.kind !== "open" && about !== top)
+			throw new Refusal("moved", "The files are in another folder now.");
 		switch (ask.kind) {
 			case "open":
 				return {
 					kind: "opened",
 					root: {
-						path: "/Users/me/code/example-app",
+						path: top,
 						folder: "",
 						git: true,
 						ignores_case: true,
@@ -487,10 +490,9 @@ const checkout = (now: () => Timestamp, untrusted: boolean) => {
 					}
 					for (const path of [...folders]) if (isUnder(path, top)) folders.delete(path);
 				}
-				const undo = `undo-${trash.size + 1}`;
-				trash.set(undo, gone);
+				trash.set(ask.undo, gone);
 				told();
-				return { kind: "deleted", undo };
+				return { kind: "done" };
 			}
 			case "undelete": {
 				const gone = trash.get(ask.undo);
@@ -538,6 +540,11 @@ const checkout = (now: () => Timestamp, untrusted: boolean) => {
 		watchesLive: (ask: FilesAsk) =>
 			ask.kind === "watch" && ask.files.some((file) => file.path === LIVE_FILE),
 		answer,
+		/** Has the files be in another folder, with what's in them as it is. */
+		moveTo: (path: string) => {
+			top = path;
+			for (const one of [...waiting.values()]) one.end();
+		},
 		/** Writes as an agent does, whatever is there. */
 		writeAs: (agent: AgentId | null, path: string, text: string) =>
 			put(path, { ...files.get(path), text, changedAt: now() }, agent ?? undefined),
@@ -554,6 +561,8 @@ export type MockEditorOptions = {
 export type MockEditor = FileCalls & {
 	/** Writes `text` to a file the way an agent at `at` does. */
 	readonly writeAs: (at: FilesAt, agent: AgentId | null, path: string, text: string) => void;
+	/** Moves the files at `at` to another folder, as when an agent goes to another worktree. */
+	readonly moveTo: (at: FilesAt, path: string) => void;
 };
 
 /** How often the sample agent writes its line. */
@@ -575,7 +584,7 @@ export const mockEditor = ({
 		return { name, place };
 	};
 	return {
-		files: async (at, ask): Promise<Result<FilesAnswer | null>> => {
+		files: async (at, top, ask): Promise<Result<FilesAnswer | null>> => {
 			const { name, place } = placeOf(at);
 			// The line comes once a while after the watch that would hear of it.
 			const agent = at.kind === "agent" ? at.agent : null;
@@ -585,7 +594,7 @@ export const mockEditor = ({
 				setTimeout(() => place.agentWrites(agent), LIVE_EVERY_MS);
 			}
 			try {
-				return { status: "ok", data: await place.answer(ask) };
+				return { status: "ok", data: await place.answer(top, ask) };
 			} catch (error) {
 				if (!(error instanceof Refusal)) throw error;
 				return {
@@ -594,6 +603,7 @@ export const mockEditor = ({
 				};
 			}
 		},
+		moveTo: (at, path) => placeOf(at).place.moveTo(path),
 		writeAs: (at, agent, path, text) => placeOf(at).place.writeAs(agent, path, text),
 	};
 };

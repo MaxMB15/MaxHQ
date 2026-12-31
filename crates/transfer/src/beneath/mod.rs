@@ -223,20 +223,20 @@ impl Dir {
     /// `to`.
     pub fn rename(&self, from: &str, to: &str) -> io::Result<()> {
         let (from, to) = (OsStr::new(from), OsStr::new(to));
-        imp::rename(&self.handle, from, &self.handle, to, true)
+        imp::rename(&self.handle, from, &self.handle, to)
     }
 
     /// Renames `from` here to `to` in another folder, replacing what's
     /// there.
     pub fn rename_into(&self, from: &str, into: &Dir, to: &str) -> io::Result<()> {
         let (from, to) = (OsStr::new(from), OsStr::new(to));
-        imp::rename(&self.handle, from, &into.handle, to, true)
+        imp::rename(&self.handle, from, &into.handle, to)
     }
 
     /// Moves `from` here to `to`, both in this folder, and fails with
     /// [`io::ErrorKind::AlreadyExists`] when something has that name.
     pub fn move_new(&self, from: impl AsRef<OsStr>, to: impl AsRef<OsStr>) -> io::Result<()> {
-        imp::rename_new(&self.handle, from.as_ref(), to.as_ref())
+        imp::rename_new(&self.handle, from.as_ref(), &self.handle, to.as_ref())
     }
 
     /// Has `one` and `other` here change places in one step, so each name
@@ -368,9 +368,10 @@ impl Dir {
         imp::unlink(&self.handle, name, folder)
     }
 
-    /// Moves `name` here to `to` in `into`, failing if `to` is taken.
+    /// Moves `name` here to `to` in `into`, and fails with
+    /// [`io::ErrorKind::AlreadyExists`] when something has that name.
     pub fn move_to(&self, name: &OsStr, into: &Dir, to: &OsStr) -> io::Result<()> {
-        imp::rename(&self.handle, name, &into.handle, to, false)
+        imp::rename_new(&self.handle, name, &into.handle, to)
     }
 }
 
@@ -631,6 +632,20 @@ mod tests {
             .unwrap_err();
         assert!(name_taken(&err), "{err}");
         assert_eq!(std::fs::read(temp.path().join("c")).unwrap(), b"c");
+        // Nor does a file.
+        let other = Dir::create(&temp.path().join("other")).unwrap();
+        std::fs::write(temp.path().join("other/c"), "theirs").unwrap();
+        let err = root
+            .move_to(OsStr::new("b"), &other, OsStr::new("c"))
+            .unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::AlreadyExists, "{err}");
+        assert_eq!(
+            std::fs::read(temp.path().join("other/c")).unwrap(),
+            b"theirs"
+        );
+        root.move_to(OsStr::new("b"), &other, OsStr::new("b"))
+            .unwrap();
+        assert_eq!(std::fs::read(temp.path().join("other/b")).unwrap(), b"a");
         root.move_to(OsStr::new("f"), &root, OsStr::new("d"))
             .unwrap();
         assert!(temp.path().join("d").is_dir());

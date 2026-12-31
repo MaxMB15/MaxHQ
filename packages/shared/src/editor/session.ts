@@ -15,7 +15,10 @@ export type EditorSession = {
 	readonly files: CheckoutFiles;
 	readonly documents: Documents;
 	readonly explorer: Explorer;
-	/** Reads the Explorer and starts the watch. */
+	/**
+	 * Reads the Explorer and starts the watch. Once the files are in another
+	 * folder, this goes there.
+	 */
 	readonly start: () => Promise<void>;
 	/** Renames or moves a file or folder, and the open files with it. */
 	readonly rename: (from: string, to: string) => Promise<void>;
@@ -31,7 +34,11 @@ export const createEditorSession = (
 	at: FilesAt,
 	make: MakeBuffer
 ): EditorSession => {
-	const files = checkoutFiles(source, at);
+	let moved = false;
+	const files = checkoutFiles(source, at, (reason) => {
+		moved = true;
+		explorer.moved(reason);
+	});
 	const documents = createDocuments(files, make);
 	let watch: FileWatch | null = null;
 	const explorer = createExplorer(files, () => watch?.held());
@@ -56,8 +63,9 @@ export const createEditorSession = (
 		documents,
 		explorer,
 		start: async () => {
-			if (watch) return;
-			watch = files.watch(
+			if (moved) documents.moved();
+			moved = false;
+			watch ??= files.watch(
 				() => ({ ...explorer.held(), files: documents.held() }),
 				async (change) => {
 					await Promise.all([explorer.changed(change), documents.changed(change.files)]);

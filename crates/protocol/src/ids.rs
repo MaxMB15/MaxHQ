@@ -157,6 +157,8 @@ uuid_ids! {
     FileWatchId;
     /// One search for text in the files of a checkout.
     FileSearchId;
+    /// One delete in the files of a checkout, which an undo names.
+    FileDeleteId;
 }
 
 /// The boot a device or container is on.
