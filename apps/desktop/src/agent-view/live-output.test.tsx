@@ -64,7 +64,9 @@ const lines = (count: number) =>
 
 const live = () => screen.queryByRole("log", { name: "Output" });
 
-const toggle = () => fireEvent.click(screen.getByRole("button", { name: /make/ }));
+const command = () => screen.getByRole("button", { name: /make/ });
+
+const toggle = () => fireEvent.click(command());
 
 // jsdom lays nothing out, so say where the box is scrolled.
 const scrollTo = (box: HTMLElement, top: number) => {
@@ -91,26 +93,40 @@ describe("a running command", () => {
 		rerender(row(lines(LIVE_LINES + 11), "completed"));
 		expect(live()).toBeNull();
 		expect(screen.queryByText(/line 11/)).toBeNull();
-		expect(screen.getByRole("button", { name: /make/ })).toHaveAttribute(
-			"aria-expanded",
-			"false"
-		);
+		expect(command()).toHaveAttribute("aria-expanded", "false");
 	});
 
-	it("opens to all of it on a click, and stays closed once you close that", () => {
-		const { rerender } = render(row(lines(3)));
+	it("counts as open, closes on the first click and stays closed while it runs", () => {
+		const { rerender } = render(row(""));
+		expect(command()).toHaveAttribute("aria-expanded", "false");
+		rerender(row(lines(3)));
+		expect(command()).toHaveAttribute("aria-expanded", "true");
 		toggle();
-		expect(live()).toBeNull();
-		expect(screen.getByText(/line 3/)).toBeInTheDocument();
-		toggle();
-		expect(live()).toBeNull();
+		expect(command()).toHaveAttribute("aria-expanded", "false");
+		expect(screen.queryByText(/line 3/)).toBeNull();
 		rerender(row(lines(4)));
-		expect(live()).toBeNull();
 		expect(screen.queryByText(/line 4/)).toBeNull();
+
+		// The next click opens all of it, and one more closes that.
+		toggle();
+		expect(live()).toBeNull();
+		expect(screen.getByText(/line 4/)).toBeInTheDocument();
+		toggle();
+		expect(screen.queryByText(/line 4/)).toBeNull();
+	});
+
+	it("offers all of it only when there's more than its last lines", () => {
+		const { rerender } = render(row(lines(LIVE_LINES)));
+		expect(screen.queryByRole("button", { name: "Show all" })).toBeNull();
+		rerender(row(lines(LIVE_LINES + 1)));
+		fireEvent.click(screen.getByRole("button", { name: "Show all" }));
+		expect(live()).toBeNull();
+		expect(screen.getByText(/earlier lines/)).toBeInTheDocument();
 	});
 
 	it("stays open once it ended when you opened it", () => {
 		const { rerender } = render(row(lines(3)));
+		toggle();
 		toggle();
 		rerender(row(lines(4), "completed"));
 		expect(screen.getByText(/line 4/)).toBeInTheDocument();
@@ -134,7 +150,7 @@ describe("a running command", () => {
 			expect(text.split("\n").length).toBeLessThanOrEqual(LIVE_LINES);
 		// Opened, it reads the few lines that show then too.
 		parse.mockClear();
-		toggle();
+		fireEvent.click(screen.getByRole("button", { name: "Show all" }));
 		expect(screen.getByText("Show 4,989 earlier lines")).toBeInTheDocument();
 		expect(parse.mock.calls.every(([text]) => text.split("\n").length <= 12)).toBe(true);
 	});
