@@ -234,7 +234,8 @@ impl Dir {
     }
 
     /// Moves `from` here to `to`, both in this folder, and fails with
-    /// [`io::ErrorKind::AlreadyExists`] when something has that name.
+    /// [`io::ErrorKind::AlreadyExists`] when something has that name. On a
+    /// disk that can't do both at once, such as exFAT, it looks first.
     pub fn move_new(&self, from: impl AsRef<OsStr>, to: impl AsRef<OsStr>) -> io::Result<()> {
         imp::rename_new(&self.handle, from.as_ref(), &self.handle, to.as_ref())
     }

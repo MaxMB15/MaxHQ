@@ -12,6 +12,7 @@ import { requestConfirm } from "@/components/confirm";
 import { editorPanes, editorParams, homeGroup, moveTabs } from "@/layout/editor-tabs";
 import { panesOf } from "@/layout/panes";
 import type { FilesAt } from "@maxhq/shared/bindings";
+import { FilesRefused, StillDeleting } from "@maxhq/shared/editor/files";
 import { folderOf, inFolder, isUnder } from "@maxhq/shared/editor/paths";
 import type { EditorSession } from "@maxhq/shared/editor/session";
 import { nameOf } from "@maxhq/shared/folders/path";
@@ -45,8 +46,8 @@ const say = (services: Services, text: string, undo: Said["undo"] = null) =>
 /** Takes what the Explorer says away. */
 export const unsay = (services: Services): void => storeOf(services).setState({ said: null });
 
-const failed = (services: Services, error: unknown) =>
-	say(services, error instanceof Error ? error.message : String(error));
+const failed = (services: Services, error: unknown, undo: Said["undo"] = null) =>
+	say(services, error instanceof Error ? error.message : String(error), undo);
 
 /** Reads folders again now, so a change of yours shows before the watch hears of it. */
 const lookAgain = (session: EditorSession, folders: readonly string[]): Promise<void> => {
@@ -156,21 +157,30 @@ export const remove = async (
 				return keyOf(params.at) === keyOf(at) && isUnder(params.path, path);
 			})
 		: [];
+	const back = (undo: string) => async () => {
+		try {
+			await session.files.undelete(undo);
+			unsay(services);
+			await lookAgain(session, [folderOf(path)]);
+		} catch (error) {
+			// One the device didn't get to can be tried again.
+			const again = error instanceof FilesRefused && error.why === "unreachable";
+			failed(services, error, again ? back(undo) : null);
+		}
+	};
 	try {
 		const undo = await session.remove([path]);
 		for (const pane of shown) pane.api.close();
-		say(services, t("Deleted {{name}}", { name }), async () => {
-			try {
-				await session.files.undelete(undo);
-				unsay(services);
-				await lookAgain(session, [folderOf(path)]);
-			} catch (error) {
-				failed(services, error);
-			}
-		});
+		say(services, t("Deleted {{name}}", { name }), back(undo));
 		await lookAgain(session, [folderOf(path)]);
 	} catch (error) {
-		failed(services, error);
+		if (error instanceof StillDeleting)
+			say(
+				services,
+				t("Deleting {{name}} takes long. It may still go on.", { name }),
+				back(error.undo)
+			);
+		else failed(services, error);
 	}
 };
 

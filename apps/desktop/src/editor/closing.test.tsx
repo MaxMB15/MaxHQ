@@ -214,3 +214,19 @@ it("keeps a tab with text you'd lose when its agent went another way", async () 
 	act(() => closeDeleted(services, new Set([at.kind === "agent" ? at.agent : ""])));
 	expect(tabs()).toEqual([FILES[0]]);
 });
+
+it("asks again about a file you said to drop when its agent isn't deleted after all", async () => {
+	const { services, at } = await open();
+	type(FILES[0]!, "one");
+	const id = at.kind === "agent" ? at.agent : "";
+	const agent = services.view.getState().view.tables.agent.get(id)!;
+	vi.spyOn(services.source, "deleteAgent").mockRejectedValue(new Error("No route."));
+	const deleting = confirmAndDelete(services, [agent]);
+	await press("Delete");
+	await press("Don't save");
+	await act(async () => expect(await deleting).toHaveLength(1));
+	expect(said).toEqual([true, false, true]);
+	const quits = mayLeave(services);
+	await press("Cancel");
+	expect(await quits).toBe(false);
+});

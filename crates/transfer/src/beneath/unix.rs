@@ -272,18 +272,29 @@ fn rename_new_by_hand(
     to_dir: &Handle,
     to: &OsStr,
 ) -> io::Result<()> {
+    // A folder has no second name, but it only ever replaces an empty one.
     if stat(from_dir, from)?.kind() == FileType::Directory {
-        // A folder has no second name, but it only ever replaces an empty
-        // folder.
-        return match stat(to_dir, to) {
-            Err(err) if missing(&err) => rename(from_dir, from, to_dir, to),
-            Err(err) => Err(err),
-            Ok(_) => Err(Errno::EXIST.into()),
-        };
+        return rename_if_free(from_dir, from, to_dir, to);
     }
     // A second name fails on a taken one too, and then the first one goes.
-    rustix::fs::linkat(from_dir, from, to_dir, to, AtFlags::empty())?;
-    Ok(rustix::fs::unlinkat(from_dir, from, AtFlags::empty())?)
+    match rustix::fs::linkat(from_dir, from, to_dir, to, AtFlags::empty()) {
+        Ok(()) => Ok(rustix::fs::unlinkat(from_dir, from, AtFlags::empty())?),
+        // Linux says a disk without them doesn't permit it.
+        Err(err) if flag_missing(err) || err == Errno::PERM => {
+            rename_if_free(from_dir, from, to_dir, to)
+        }
+        Err(err) => Err(err.into()),
+    }
+}
+
+/// Renames `from` to `to` in `to_dir` once a look finds nothing there. It's
+/// for exFAT and the like, which can't do both in one step.
+fn rename_if_free(from_dir: &Handle, from: &OsStr, to_dir: &Handle, to: &OsStr) -> io::Result<()> {
+    match stat(to_dir, to) {
+        Err(err) if missing(&err) => rename(from_dir, from, to_dir, to),
+        Err(err) => Err(err),
+        Ok(_) => Err(Errno::EXIST.into()),
+    }
 }
 
 /// Swaps two names in `dir`. False where the system or the disk can't.
@@ -438,6 +449,11 @@ mod tests {
         by_hand(&a, "file", &b, "other").unwrap();
         assert!(!root.join("a/file").exists());
         assert_eq!(fs::read(root.join("b/other")).unwrap(), b"mine");
+        // Some disks have no second names either.
+        let taken = rename_if_free(&b, "other".as_ref(), &b, "file".as_ref()).unwrap_err();
+        assert_eq!(taken.kind(), io::ErrorKind::AlreadyExists);
+        rename_if_free(&b, "other".as_ref(), &a, "file".as_ref()).unwrap();
+        assert_eq!(fs::read(root.join("a/file")).unwrap(), b"mine");
         let taken = by_hand(&top, "full", &b, "file").unwrap_err();
         assert_eq!(taken.kind(), io::ErrorKind::AlreadyExists);
         by_hand(&top, "full", &a, "full").unwrap();

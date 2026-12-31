@@ -8,7 +8,7 @@ import { LIVE_FILE, LONG_FILE, mockEditor, noEditor } from "../data/mock-editor"
 import { UNTRUSTED, UNTRUSTED_AGENT } from "../data/mock-changes";
 import type { MakeBuffer, TextBuffer } from "./documents";
 import { explorerRows } from "./explorer";
-import { checkoutFiles, type FileCalls, type Found } from "./files";
+import { checkoutFiles, type FileCalls, type Found, StillDeleting } from "./files";
 import { applyEdits } from "./lines";
 import { createEditorSession, type EditorSession } from "./session";
 
@@ -291,6 +291,72 @@ describe("files that are in another folder all at once", () => {
 	});
 });
 
+describe("text you type as the files go to another folder", () => {
+	const ELSEWHERE = "/Users/me/code/another-app";
+	const moving = async () => {
+		const mock = mockEditor();
+		// How the device answers when it's asked where the files are.
+		let opens: () => Promise<boolean> = async () => true;
+		const files: FileCalls["files"] = async (at, top, ask) => {
+			const found = ask.kind !== "open" || (await opens());
+			return found
+				? mock.files(at, top, ask)
+				: {
+						status: "ok",
+						data: { kind: "refused", why: "missing", reason: "The folder is gone." },
+					};
+		};
+		const all = editor({ files });
+		await all.session.start();
+		await all.session.documents.open(CACHE);
+		const text = all.buffer(CACHE).text();
+		mock.moveTo(AT, ELSEWHERE);
+		await vi.waitFor(() => expect(all.session.explorer.store.getState().root).toBeNull());
+		const answers = (next: typeof opens) => void (opens = next);
+		const onDisk = async () => (await checkoutFiles(mock, AT).read(CACHE)).text;
+		return { mock, text, answers, onDisk, ...all };
+	};
+
+	it("asks first when you type while the other folder opens", async () => {
+		const { session, text, buffer, doc, answers, onDisk } = await moving();
+		let answer: (found: boolean) => void = () => {};
+		answers(() => new Promise((resolve) => (answer = resolve)));
+		const started = session.start();
+		buffer(CACHE).type(`${text}mine`);
+		answer(true);
+		await started;
+		expect(await session.documents.save(CACHE)).toBe(false);
+		expect(doc(CACHE)?.conflict).toMatchObject({ disk: text });
+		expect(await onDisk()).toBe(text);
+	});
+
+	it("asks first when you type after a try that failed", async () => {
+		const { mock, session, text, buffer, doc, answers, onDisk } = await moving();
+		answers(async () => false);
+		await session.start();
+		buffer(CACHE).type(text.replace("//! What", "//! Just what"));
+		// Nothing goes there meanwhile either.
+		expect(await session.documents.save(CACHE)).toBe(false);
+		const theirs = text.replace("from_secs(30)", "from_secs(60)");
+		mock.writeAs(AT, null, CACHE, theirs);
+		answers(async () => true);
+		await session.start();
+		expect(await session.documents.save(CACHE)).toBe(false);
+		expect(doc(CACHE)?.conflict).toMatchObject({ disk: theirs });
+		expect(buffer(CACHE).text()).not.toContain("from_secs(60)");
+		expect(await onDisk()).toBe(theirs);
+	});
+
+	it("goes to the folder you see when the same one opens again", async () => {
+		const { mock, session, text, buffer, doc } = await moving();
+		mock.moveTo(AT, "/Users/me/code/example-app");
+		buffer(CACHE).type(`${text}mine`);
+		await session.start();
+		expect(await session.documents.save(CACHE)).toBe(true);
+		expect(doc(CACHE)?.conflict).toBeNull();
+	});
+});
+
 describe("the Explorer", () => {
 	const names = (session: EditorSession) =>
 		explorerRows(session.explorer.store.getState()).map((row) => row.path);
@@ -402,6 +468,28 @@ describe("asking the device", () => {
 			expect(undos).toEqual([undo, undo, undo]);
 			await checkout.undelete(undo);
 			expect((await checkout.read(CACHE)).facts.path).toBe(CACHE);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	it("still offers the undo of a delete that goes on for minutes", async () => {
+		const files: FileCalls["files"] = async (at, top, ask) =>
+			ask.kind === "delete"
+				? {
+						status: "ok",
+						data: { kind: "refused", why: "unreachable", reason: "It takes long." },
+					}
+				: mockEditor().files(at, top, ask);
+		vi.useFakeTimers();
+		try {
+			const removed = checkoutFiles({ files }, AT)
+				.remove([CACHE])
+				.catch((error: unknown) => error);
+			await vi.runAllTimersAsync();
+			const error = await removed;
+			expect(error).toBeInstanceOf(StillDeleting);
+			expect((error as StillDeleting).undo).toMatch(/^[0-9a-f-]{36}$/);
 		} finally {
 			vi.useRealTimers();
 		}

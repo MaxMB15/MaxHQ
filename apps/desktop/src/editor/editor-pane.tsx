@@ -30,7 +30,7 @@ import { useI18n } from "@maxhq/shared/i18n";
 
 import { AgentEdits } from "./agent-edits";
 import { useAutoSave } from "./auto-save";
-import { FileBar, useWriter } from "./bars";
+import { FileBar, GoneBar, useWriter } from "./bars";
 import { useChangedLines } from "./changed-lines";
 import { mayClose } from "./closing";
 import { CodeHost, type CodeEditor } from "./code-host";
@@ -307,7 +307,7 @@ export const EditorPaneFor = ({
 	const note = useNote(doc);
 	const ready = doc?.state.kind === "ready" && doc.buffer !== null;
 	const facts = doc?.facts ?? null;
-	const readOnly = facts?.read_only === true;
+	const readOnly = facts?.read_only === true || !here;
 	const committed = useCommitted(session, path, ready && visible, facts?.secret === true);
 
 	const own = useCallback(() => panesOf(services).api()?.getPanel(id), [services, id]);
@@ -325,7 +325,10 @@ export const EditorPaneFor = ({
 	useTakenIn(code, doc?.takenIn ?? null);
 	const peek = useChangedLines(code, look === "text" && !compares ? committed : null, readOnly);
 
-	if (!here) return <Empty>{t("This agent isn't here. It may still be starting.")}</Empty>;
+	// Text you'd lose stays to be read and copied.
+	const left = !here && ready && dirty;
+	if (!here && !left)
+		return <Empty>{t("This agent isn't here. It may still be starting.")}</Empty>;
 
 	const markdown = viewerKind(path) === "markdown";
 	// Whichever editor shows once this is drawn, as Compare may be on its way out.
@@ -437,7 +440,9 @@ export const EditorPaneFor = ({
 					/>
 				) : null}
 			</header>
-			{doc && session ? (
+			{left ? (
+				<GoneBar text={doc!.buffer!.text} />
+			) : doc && session ? (
 				<FileBar
 					doc={doc}
 					session={session}

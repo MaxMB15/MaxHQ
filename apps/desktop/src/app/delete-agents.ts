@@ -12,7 +12,7 @@
 import { t } from "@maxhq/shared/i18n";
 
 import { requestTicked } from "@/components/confirm";
-import { closeDeleted, mayDelete } from "@/editor/closing";
+import { closeDeleted, keepAsking, mayDelete } from "@/editor/closing";
 import { paneParams } from "@/layout/pane-id";
 import { panesOf } from "@/layout/panes";
 import { noticesOf } from "@/sidebar/notices";
@@ -62,6 +62,8 @@ export const confirmAndDelete = async (
 	const { deleted, kept, failures } = await deleteAgents(services.source, agents, yes.ticked);
 	stop();
 	if (deleted.size > 0) leaveDeleted(services, before, deleted);
+	const stayed = agents.map((agent) => agent.id).filter((id) => !deleted.has(id));
+	keepAsking(services, new Set(withSubAgents(before, new Set(stayed)).map(({ id }) => id)));
 	showKept(noticesOf(services), kept);
 	return failures;
 };

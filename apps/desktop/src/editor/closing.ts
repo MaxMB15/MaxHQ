@@ -112,6 +112,18 @@ const ask = async (services: Services, of?: (at: FilesAt) => boolean): Promise<b
 export const mayDelete = (services: Services, agents: ReadonlySet<AgentId>): Promise<boolean> =>
 	ask(services, (at) => at.kind === "agent" && agents.has(at.agent));
 
+/** Asks about these agents' files again, as when they weren't deleted after all. */
+export const keepAsking = (services: Services, agents: ReadonlySet<AgentId>): void => {
+	const leaving = leavingOf(services);
+	for (const file of unsavedFiles(services)) {
+		const buffer = bufferOf(file);
+		if (!buffer || file.at.kind !== "agent" || !agents.has(file.at.agent)) continue;
+		leaving.dropped.get(buffer)?.();
+		leaving.dropped.delete(buffer);
+	}
+	leaving.look();
+};
+
 /** Closes the files of agents that are gone, but for text you'd lose. */
 export const closeDeleted = (services: Services, agents: ReadonlySet<AgentId>): void => {
 	const api = panesOf(services).api();

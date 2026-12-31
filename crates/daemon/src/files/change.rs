@@ -55,6 +55,8 @@ const NOTE: &str = "note.json";
 struct Note {
     /// The checkout's top folder.
     root: String,
+    /// What was asked for, which tells another delete with the same name.
+    asked: Vec<String>,
     /// Where each thing was. It's kept under its number here.
     paths: Vec<String>,
 }
@@ -131,7 +133,7 @@ pub(super) fn delete(
     let _turn = Turn::take(store.clone(), SAME_IN).ok_or_else(still_at_it)?;
     let (kept, all) = match Dir::open(&store).ok().and_then(noted) {
         Some((kept, note)) => {
-            if Path::new(&note.root) != place.path() {
+            if Path::new(&note.root) != place.path() || note.asked != paths {
                 return Err(No::new(FilesWhy::Invalid, "That names another delete."));
             }
             let all = note.paths.iter().enumerate();
@@ -141,7 +143,7 @@ pub(super) fn delete(
         None => {
             let all = to_delete(place, paths)?;
             let kept = open_store(&store).map_err(|err| failed(&err))?;
-            if let Err(err) = note_down(&kept, place, &all) {
+            if let Err(err) = note_down(&kept, place, paths, &all) {
                 let _ = let_go(&store);
                 return Err(failed(&err));
             }
@@ -213,9 +215,10 @@ fn noted(kept: Dir) -> Option<(Dir, Note)> {
     Some((kept, note))
 }
 
-fn note_down(kept: &Dir, place: &Place, all: &[At]) -> io::Result<()> {
+fn note_down(kept: &Dir, place: &Place, asked: &[String], all: &[At]) -> io::Result<()> {
     let note = Note {
         root: place.path().to_string_lossy().into_owned(),
+        asked: asked.to_vec(),
         paths: all.iter().map(At::text).collect(),
     };
     // One that was stopped as it noted this took nothing yet.
@@ -337,7 +340,10 @@ fn copy(
         FileType::Directory if depth < DEEPEST => {
             into.new_dir(to)?;
             let (from, into) = (from.subdir(name)?, into.subdir(to)?);
-            for (name, _) in from.entries()? {
+            let mut names = from.raw_names()?;
+            // A Mac drops `._a` as it makes `a`, so those come after.
+            names.sort_by_key(|name| is_companion(name));
+            for name in names {
                 copy(&from, &name, &into, &name, copied, depth + 1)?;
             }
             into.sync()?;
@@ -351,7 +357,15 @@ fn copy(
                 return Err(io::ErrorKind::FileTooLarge.into());
             }
             let mut old = from.read_regular(name)?;
-            let mut new = into.new_file(to, stat.executable())?;
+            let mut new = match into.new_file(to, stat.executable()) {
+                // On a disk that can't keep a Mac's extra facts of `a`, the
+                // system made `._a` as `a` went in. What was kept is right.
+                Err(err) if err.kind() == io::ErrorKind::AlreadyExists && is_companion(to) => {
+                    into.remove_file(to)?;
+                    into.new_file(to, false)?
+                }
+                made => made?,
+            };
             // First, so nobody reads in it who may not.
             fsmode::take_mode(&new, &old.metadata()?)?;
             io::copy(&mut old, &mut new)?;
@@ -359,6 +373,11 @@ fn copy(
         }
         _ => Err(io::Error::other("it holds something that can't be copied")),
     }
+}
+
+/// Whether a file with this name holds a Mac's extra facts of another one.
+fn is_companion(name: &OsStr) -> bool {
+    name.to_str().is_some_and(|name| name.starts_with("._"))
 }
 
 /// Takes `name` out of `dir`, whose copy is `n` in `kept`. It goes aside in
@@ -543,13 +562,38 @@ pub(super) fn prune(data: &Path) {
 pub(super) mod tests {
     use std::cell::{Cell, RefCell};
 
+    use super::*;
+
     thread_local! {
         static ELSEWHERE: Cell<bool> = const { Cell::new(false) };
         static MEANWHILE: RefCell<Option<Box<dyn FnOnce()>>> = const { RefCell::new(None) };
     }
 
+    /// A Mac makes such a file by itself on a disk that can't keep what's in
+    /// it with the file it's for.
+    #[test]
+    fn a_companion_file_thats_there_already_gets_what_was_kept() {
+        let temp = crate::testing::TempDir::new();
+        let dir = |name: &str| Dir::create(&temp.path().join(name)).unwrap();
+        let (kept, back) = (dir("kept"), dir("back"));
+        for (folder, text) in [("kept", "kept"), ("back", "made by itself")] {
+            fs::write(temp.path().join(folder).join("._a"), text).unwrap();
+            fs::write(temp.path().join(folder).join("a"), text).unwrap();
+        }
+        let copied = |name: &str| {
+            let name = OsStr::new(name);
+            copy(&kept, name, &back, name, &mut 0, 0)
+        };
+        copied("._a").unwrap();
+        assert_eq!(fs::read(temp.path().join("back/._a")).unwrap(), b"kept");
+        // Any other file that's there is someone's.
+        let err = copied("a").unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::AlreadyExists);
+    }
+
     /// Has this thread's store be on another disk while `run` runs. The first
     /// thing copied there goes from the checkout right after `meanwhile`.
+    #[cfg(unix)]
     pub(in crate::files) fn on_another_disk<T>(
         meanwhile: impl FnOnce() + 'static,
         run: impl FnOnce() -> T,

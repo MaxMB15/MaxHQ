@@ -34,10 +34,9 @@ export const createEditorSession = (
 	at: FilesAt,
 	make: MakeBuffer
 ): EditorSession => {
-	let moved = false;
-	const files = checkoutFiles(source, at, (reason) => {
-		moved = true;
-		explorer.moved(reason);
+	const files = checkoutFiles(source, at, {
+		left: (reason) => explorer.moved(reason),
+		entered: () => documents.moved(),
 	});
 	const documents = createDocuments(files, make);
 	let watch: FileWatch | null = null;
@@ -63,8 +62,6 @@ export const createEditorSession = (
 		documents,
 		explorer,
 		start: async () => {
-			if (moved) documents.moved();
-			moved = false;
 			watch ??= files.watch(
 				() => ({ ...explorer.held(), files: documents.held() }),
 				async (change) => {

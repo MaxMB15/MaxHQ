@@ -996,6 +996,102 @@ fn a_delete_asked_again_goes_on_with_the_same_one() {
 }
 
 #[test]
+fn a_deletes_name_isnt_taken_by_another_one() {
+    let tree = Tree::new();
+    tree.write("a", "a");
+    tree.write("b", "b");
+    let undo = FileDeleteId::generate();
+    let delete = |path: &str| {
+        let paths = vec![path.to_owned()];
+        tree.ask(FilesAsk::Delete { paths, undo })
+    };
+    assert_eq!(delete("a"), Ok(FilesAnswer::Done));
+    assert_eq!(delete("b").unwrap_err().why, FilesWhy::Invalid);
+    assert_eq!(tree.names(""), ["src", "b"]);
+    tree.undelete(undo).unwrap();
+    assert_eq!(tree.text("a"), "a");
+}
+
+/// The disks people carry around know neither a rename that spares what's
+/// there nor hard links, and keep a Mac's extra facts in files of their own.
+#[cfg(target_os = "macos")]
+#[test]
+#[ignore = "mounts small disk images"]
+fn the_files_on_an_exfat_or_fat_disk_change_like_any_other() {
+    for kind in ["ExFAT", "MS-DOS"] {
+        let temp = TempDir::new();
+        let (image, disk) = (temp.path().join("small.dmg"), temp.path().join("disk"));
+        fs::create_dir(&disk).unwrap();
+        let hdiutil = |args: &[&str]| {
+            let ran = Command::new("hdiutil").args(args).output().unwrap();
+            assert!(ran.status.success(), "{args:?}: {ran:?}");
+        };
+        let (image, at) = (image.to_str().unwrap(), disk.to_str().unwrap());
+        hdiutil(&["create", "-quiet", "-size", "24m", "-fs", kind, image]);
+        hdiutil(&["attach", "-quiet", "-nobrowse", "-mountpoint", at, image]);
+        let result = std::panic::catch_unwind(|| {
+            let root = maxhq_core::fs_ext::canonicalize(&disk).unwrap();
+            let root = root.join("work");
+            fs::create_dir(&root).unwrap();
+            let home = Home {
+                asks: true,
+                data: Some(temp.path().join("data")),
+            };
+            let ask = |ask: FilesAsk| {
+                run(&root, root.to_str(), ask.clone(), &home)
+                    .unwrap_or_else(|no| panic!("{kind}: {ask:?}: {no:?}"))
+            };
+            let text = |path: &str| fs::read_to_string(root.join(path)).unwrap();
+            let renames = |from: &str, to: &str| FilesAsk::Rename {
+                from: from.into(),
+                to: to.into(),
+            };
+            for path in ["pics/a", "pics/deep/b", "one"] {
+                ask(writes(path, None, 0, "new"));
+            }
+            let FilesAnswer::Read { part } = ask(reads("one")) else {
+                panic!("it reads");
+            };
+            ask(writes("one", Some(part.facts.version), 0, "saved"));
+            assert_eq!(text("one"), "saved");
+            ask(renames("one", "two"));
+            ask(renames("pics", "photos"));
+            let taken = run(&root, root.to_str(), renames("two", "photos/a"), &home);
+            assert_eq!(taken.unwrap_err().why, FilesWhy::Exists);
+            // Something of the Mac's own on a file, as a Finder tag is.
+            let tagged = Command::new("xattr")
+                .args(["-w", "com.example.tag", "red"])
+                .arg(root.join("photos/a"))
+                .status();
+            assert!(tagged.unwrap().success());
+            let undo = FileDeleteId::generate();
+            let paths = vec!["photos".into(), "two".into()];
+            ask(FilesAsk::Delete { paths, undo });
+            assert!(!root.join("photos").exists() && !root.join("two").exists());
+            ask(FilesAsk::Undelete { undo });
+            assert_eq!(
+                (text("photos/deep/b"), text("two")),
+                ("new".into(), "saved".into())
+            );
+            let tag = Command::new("xattr")
+                .args(["-p", "com.example.tag"])
+                .arg(root.join("photos/a"))
+                .output()
+                .unwrap();
+            assert_eq!(tag.stdout, b"red\n", "{kind}");
+            let names = fs::read_dir(&root).unwrap().flatten();
+            let left: Vec<_> = names
+                .map(|entry| entry.file_name().into_string().unwrap())
+                .filter(|name| name.contains(".maxhq-"))
+                .collect();
+            assert_eq!(left, [""; 0], "{kind}");
+        });
+        hdiutil(&["detach", "-quiet", "-force", at]);
+        result.unwrap();
+    }
+}
+
+#[test]
 fn a_stopped_save_leaves_nothing_the_editor_shows_or_finds() {
     let tree = Tree::new();
     let left = "src/.maxhq-1a2b3c4d-0123456789ab.new";

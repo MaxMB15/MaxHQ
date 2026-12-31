@@ -99,8 +99,9 @@ export type Documents = {
 	/** Takes in what a watch says changed. */
 	readonly changed: (files: readonly ChangedOnDisk[]) => Promise<void>;
 	/**
-	 * The files are about to be read from another folder. A file with unsaved
-	 * changes there is another file than you changed, so it waits for you.
+	 * The files are in another folder from now on. What's open is of the one
+	 * before: a file you didn't change is read again, and one you did is
+	 * another file there, so it waits for you.
 	 */
 	readonly moved: () => void;
 	readonly dispose: () => void;
@@ -113,8 +114,10 @@ type Kept = {
 	/** The buffer's state when it was last the same as `base`, or null when it never was. */
 	clean: number | null;
 	secret: boolean;
-	/** Whether your unsaved changes are to a file in another folder than now. */
-	moved: boolean;
+	/** Which folder the buffer started from, by when it was opened. */
+	folder: number;
+	/** The same for what a conflict shows. */
+	seen: number;
 	unwatch: () => void;
 	/** One save or read at a time. */
 	turn: Promise<unknown>;
@@ -128,6 +131,8 @@ export const createDocuments = (files: CheckoutFiles, make: MakeBuffer): Documen
 		open: new Map(),
 	}));
 	const kept = new Map<string, Kept>();
+	// Counts the folders the files have been in.
+	let folder = 0;
 	const get = (path: string) => store.getState().open.get(path);
 	const put = (path: string, change: Partial<OpenDocument>) => {
 		const doc = get(path);
@@ -177,7 +182,7 @@ export const createDocuments = (files: CheckoutFiles, make: MakeBuffer): Documen
 
 	// What's on disk now is what the buffer starts from.
 	const startFrom = (path: string, own: Kept, text: string, facts: FileFacts, same: boolean) => {
-		own.moved = false;
+		own.folder = folder;
 		own.base = text;
 		if (same) own.clean = get(path)?.buffer?.state() ?? null;
 		// A state that was clean isn't anymore, since the disk moved on.
@@ -187,6 +192,7 @@ export const createDocuments = (files: CheckoutFiles, make: MakeBuffer): Documen
 	};
 
 	const takeIn = async (own: Kept, by: AgentId | null) => {
+		const from = folder;
 		let disk: { readonly text: string; readonly facts: FileFacts } | null = null;
 		try {
 			disk = await files.read(pathOf(own)!, { secret: own.secret });
@@ -195,7 +201,9 @@ export const createDocuments = (files: CheckoutFiles, make: MakeBuffer): Documen
 		}
 		const path = pathOf(own);
 		const doc = path === null ? undefined : get(path);
-		if (path === null || !doc?.buffer) return;
+		// What was read of the folder before says nothing about this one.
+		if (path === null || !doc?.buffer || from !== folder) return;
+		own.seen = folder;
 		if (!disk) {
 			put(path, { conflict: { disk: null, facts: null, by } });
 			return;
@@ -206,7 +214,7 @@ export const createDocuments = (files: CheckoutFiles, make: MakeBuffer): Documen
 		const theirs = editsBetween(own.base, text);
 		const mine = doc.dirty ? editsBetween(own.base, now) : [];
 		// Yours were made to another file, so they never go on top by themselves.
-		const edits = own.moved && doc.dirty ? null : editsOnTop(theirs, mine);
+		const edits = own.folder !== folder && doc.dirty ? null : editsOnTop(theirs, mine);
 		if (!edits) {
 			put(path, { conflict: { disk: text, facts, by } });
 			return;
@@ -226,7 +234,7 @@ export const createDocuments = (files: CheckoutFiles, make: MakeBuffer): Documen
 		if (!doc.dirty && doc.facts) return true;
 		putOn(own, { saving: true, failure: null });
 		try {
-			if (own.moved) {
+			if (own.folder !== folder) {
 				await takeIn(own, null);
 				return get(pathOf(own) ?? path)?.dirty === false;
 			}
@@ -266,7 +274,8 @@ export const createDocuments = (files: CheckoutFiles, make: MakeBuffer): Documen
 				base: "",
 				clean: null,
 				secret,
-				moved: false,
+				folder,
+				seen: folder,
 				unwatch: () => {},
 				turn: Promise.resolve(),
 			};
@@ -318,9 +327,10 @@ export const createDocuments = (files: CheckoutFiles, make: MakeBuffer): Documen
 		},
 		revert: async (path) =>
 			void (await inTurn(path, async (own) => {
+				const from = folder;
 				const { text, facts } = await files.read(path, { secret: own.secret });
 				const buffer = get(path)?.buffer;
-				if (!buffer) return;
+				if (!buffer || from !== folder) return;
 				buffer.apply(editsBetween(buffer.text(), text));
 				startFrom(path, own, text, facts, true);
 				put(path, { failure: null });
@@ -329,7 +339,7 @@ export const createDocuments = (files: CheckoutFiles, make: MakeBuffer): Documen
 			const doc = get(path);
 			const own = kept.get(path);
 			if (!doc?.conflict || !own) return;
-			own.moved = false;
+			own.folder = own.seen;
 			own.base = doc.conflict.disk ?? "";
 			own.clean = null;
 			put(path, { facts: doc.conflict.facts, conflict: null });
@@ -379,7 +389,14 @@ export const createDocuments = (files: CheckoutFiles, make: MakeBuffer): Documen
 			);
 		},
 		moved: () => {
-			for (const [path, own] of kept) own.moved = get(path)?.dirty === true;
+			folder += 1;
+			for (const path of kept.keys())
+				inTurn(path, async (own) => {
+					const doc = get(pathOf(own)!);
+					if (doc?.buffer && !doc.dirty) await takeIn(own, null);
+				}).catch(() => {
+					// A save or the watch comes back to it.
+				});
 		},
 		dispose: () => {
 			for (const path of [...kept.keys()]) documents.close(path);

@@ -2,13 +2,14 @@
 // Copyright (c) 2026 Max Boksem
 
 // The bar over a file that needs you: an agent changed lines you changed
-// too, the file was deleted, or a save didn't work.
+// too, the file or its agent was deleted, or a save didn't work.
 
 import { CircleAlert, FileX2, TriangleAlert, type LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
 
 import { useView } from "@/app/services";
 import { Button } from "@/components/ui/button";
+import { writeClipboardText } from "@/native/clipboard";
 import type { AgentId } from "@maxhq/shared/bindings";
 import type { OpenDocument } from "@maxhq/shared/editor/documents";
 import type { EditorSession } from "@maxhq/shared/editor/session";
@@ -37,6 +38,23 @@ const Bar = ({
 		<span className="flex shrink-0 gap-1.5">{actions}</span>
 	</div>
 );
+
+/** The bar over text you didn't save of an agent that was deleted elsewhere, which nothing reaches anymore. */
+export const GoneBar = ({ text }: { text: () => string }) => {
+	const { t } = useI18n();
+	return (
+		<Bar
+			icon={CircleAlert}
+			actions={
+				<Button size="sm" onClick={() => void writeClipboardText(text())}>
+					{t("Copy its text")}
+				</Button>
+			}
+		>
+			{t("This agent was deleted, so your changes can't be saved.")}
+		</Bar>
+	);
+};
 
 /** The bar, or nothing while all is well. */
 export const FileBar = ({

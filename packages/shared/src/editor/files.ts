@@ -73,6 +73,17 @@ export class FilesRefused extends Error {
 	}
 }
 
+/** A delete that nobody heard the end of. It may still go on, so `undo` may bring things back. */
+export class StillDeleting extends FilesRefused {
+	constructor(
+		readonly undo: string,
+		reason: string
+	) {
+		super("unreachable", reason);
+		this.name = "StillDeleting";
+	}
+}
+
 /** A file's text, with every line ending as `\n`. */
 export type FileText = { readonly facts: FileFacts; readonly text: string };
 
@@ -153,7 +164,7 @@ export type CheckoutFiles = {
 	) => Promise<FileFacts>;
 	readonly makeFolder: (path: string) => Promise<void>;
 	readonly rename: (from: string, to: string) => Promise<void>;
-	/** Deletes files and folders, and gives what `undelete` takes. */
+	/** Deletes files and folders, and gives what `undelete` takes. Throws [StillDeleting] when it takes too long. */
 	readonly remove: (paths: readonly string[]) => Promise<string>;
 	readonly undelete: (undo: string) => Promise<void>;
 	readonly marks: (trusted: string | null) => Promise<Marks>;
@@ -183,46 +194,57 @@ const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, 
 
 const byPath = (a: FoundFile, b: FoundFile) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
 
-/**
- * The files at `at`, over a data source. `moved` hears once that they're in
- * another folder than the one that was opened. Nothing goes to the device from
- * then on until `open` says which.
- */
+/** What a checkout's files say when their folder isn't the one that was opened anymore. */
+export type FolderChanges = {
+	/** They're in another folder. Nothing goes to the device until `open` says which. */
+	readonly left: (reason: string) => void;
+	/** `open` found them in another folder than last time, where every call goes from now on. */
+	readonly entered: () => void;
+};
+
+/** The files at `at`, over a data source. */
 export const checkoutFiles = (
 	source: FileCalls,
 	at: FilesAt,
-	moved: (reason: string) => void = () => {}
+	changes?: FolderChanges
 ): CheckoutFiles => {
-	let root: Promise<FilesRoot> | null = null;
+	// The folder that was opened last. A try that fails leaves it, so nothing
+	// goes to another one before you hear of it.
+	let top: string | null = null;
+	let first: Promise<FilesRoot> | null = null;
 	let gone: FilesRefused | null = null;
 	const open = (): Promise<FilesRoot> => {
-		const now = send(null, { kind: "open" }, "opened").then((said) => {
+		const now = send(null, { kind: "open" }, "opened").then(({ root }) => {
+			const before = top;
+			top = root.path;
 			gone = null;
-			return said.root;
+			// Before anyone hears of it, so no call comes in between.
+			if (before !== null && before !== top) changes?.entered();
+			return root;
 		});
-		root = now;
-		// The next call asks again.
-		now.catch(() => {
-			if (root === now) root = null;
-		});
+		if (top === null) {
+			first = now;
+			// The next call asks again.
+			now.catch(() => {
+				if (first === now) first = null;
+			});
+		}
 		return now;
 	};
 	const ask = async <K extends Kind>(what: FilesAsk, ...kinds: K[]): Promise<AnswerOf<K>> => {
 		if (gone) throw gone;
-		const about = (root ??= open());
-		const { path } = await about;
-		if (gone) throw gone;
+		const about = top ?? (await (first ??= open())).path;
 		try {
-			return await send(path, what, ...kinds);
+			return await send(about, what, ...kinds);
 		} catch (error) {
-			if (error instanceof FilesRefused && error.why === "moved" && root === about && !gone) {
+			if (error instanceof FilesRefused && error.why === "moved" && about === top && !gone) {
 				gone = new FilesRefused(
 					"moved",
 					t(
 						"These files are in another folder now. Nothing is saved there until you choose Try again in the Explorer."
 					)
 				);
-				moved(gone.message);
+				changes?.left(gone.message);
 			}
 			throw gone ?? error;
 		}
@@ -305,8 +327,9 @@ export const checkoutFiles = (
 				} catch (error) {
 					// A large one goes on after the wait for it, and asking for the
 					// same one again hears how it went.
-					const slow = error instanceof FilesRefused && error.why === "unreachable";
-					if (!slow || tries === DELETE_TRIES) throw error;
+					if (!(error instanceof FilesRefused && error.why === "unreachable"))
+						throw error;
+					if (tries === DELETE_TRIES) throw new StillDeleting(undo, error.message);
 					await wait(WAIT_LEAST_MS);
 				}
 			}
