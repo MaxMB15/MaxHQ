@@ -197,6 +197,16 @@ pub(super) fn memory_of(instance: &Instance) -> Option<u64> {
     Size::try_from(value.to_owned()).ok().map(|size| size.0)
 }
 
+/// The keys that double an instance's memory limit, and the ones that put
+/// it back. None when it has no limit of its own.
+pub(super) fn doubled_memory(
+    instance: &Instance,
+) -> Option<(BTreeMap<String, String>, BTreeMap<String, String>)> {
+    let keys = |value: String| BTreeMap::from([(MEMORY.to_owned(), value)]);
+    let double = incus_size(memory_of(instance)?.checked_mul(2)?);
+    Some((keys(double), keys(instance.key(MEMORY)?.to_owned())))
+}
+
 /// Bytes as Incus takes them, in the largest unit that holds them whole.
 fn incus_size(bytes: u64) -> String {
     for (unit, scale) in [

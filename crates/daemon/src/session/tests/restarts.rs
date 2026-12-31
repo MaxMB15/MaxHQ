@@ -99,7 +99,7 @@ impl Harness {
 
     /// Shows the container workspace as the workspace manager would while
     /// it's in `state`.
-    fn shown_as(&mut self, state: WorkspaceState) {
+    pub(super) fn shown_as(&mut self, state: WorkspaceState) {
         self.keep(Entity::Workspace(Workspace {
             id: workspace(),
             project: None,
@@ -932,7 +932,9 @@ async fn a_stop_of_a_working_agent_out_of_reach_holds_once_its_container_is_back
         assert!(reason(&outcome).contains("still working"), "{outcome:?}");
         let outcome = h.act(|key| ClientMessage::StopAgent { key, agent }).await;
         assert_eq!(outcome, ActionOutcome::Done);
-        assert_eq!(h.activity(agent), BY_YOU);
+        // Nobody can tell yet whether it stopped, so it doesn't say so.
+        assert_eq!(h.activity(agent), Activity::NotAccessible);
+        assert_eq!(h.agent(agent).link, AgentLink::Unknown);
         assert_eq!(h.act(settle).await, ActionOutcome::Done);
 
         let guest = h.guest();
@@ -946,6 +948,10 @@ async fn a_stop_of_a_working_agent_out_of_reach_holds_once_its_container_is_back
         tokio::time::sleep(QUIET).await;
         assert_eq!(guest.sessions(), [session], "nothing starts it again");
         assert_eq!(h.activity(agent), BY_YOU);
+        assert!(
+            h.fakes.places.ended_outside().is_empty(),
+            "its guest did it"
+        );
         assert!(h.agent(agent).inbox.settled.is_some());
     }
 }
@@ -973,7 +979,7 @@ async fn a_stop_out_of_reach_survives_a_restart_of_maxd() {
         h.hub.get(&EntityKey::Agent(agent)).is_some()
     })
     .await;
-    assert_eq!(h.activity(agent), BY_YOU);
+    assert_eq!(h.activity(agent), Activity::NotAccessible);
     let guest = h.guest();
     assert!(guest.stops(session).is_empty());
     h.fakes.places.up(ws, "box-1");
@@ -2517,7 +2523,7 @@ async fn only_ours_went(h: &mut Harness, agent: AgentId, guest: &FakeHolders, se
 }
 
 /// The timeline a client opening it now sees.
-async fn timeline_now(h: &Harness, agent: AgentId) -> Vec<TimelineItem> {
+pub(super) async fn timeline_now(h: &Harness, agent: AgentId) -> Vec<TimelineItem> {
     let mut viewer = Inbox::new(&h.sessions, ClientId::generate());
     viewer.send(ClientMessage::OpenTimeline {
         agent,

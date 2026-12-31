@@ -10,7 +10,7 @@
 //! Everything from a guest is untrusted. Any breach of the limits in
 //! [`maxhq_protocol::guest`] drops that link, and the host reconnects with
 //! a backoff. A guest whose version differs from this build gets this
-//! build's guest binary through [`Upgrader`], then a reconnect.
+//! build's guest binary through [`Containers`], then a reconnect.
 //!
 //! Token requests go to [`CodexTokens`], [`GithubTokens`] and
 //! [`GitlabTokens`] once [`SessionOwners`] confirms the session runs in
@@ -32,7 +32,9 @@ use maxhq_protocol::guest::{
     FolderScan, GuestPort, GuestToHost, HostToGuest, SessionFork, TokenReply, WatchedHolder,
     WorkAnswer, WorkStep, Worktree,
 };
-use maxhq_protocol::ids::{AccountId, AgentId, DeviceId, StreamId, TransferId, WorkspaceId};
+use maxhq_protocol::ids::{
+    AccountId, AgentId, DeviceId, SessionId, StreamId, TransferId, WorkspaceId,
+};
 use maxhq_protocol::model::Vendor;
 use maxhq_protocol::processes::{ProcessList, ProcessSignal};
 use maxhq_protocol::skills::PackState;
@@ -123,9 +125,13 @@ pub fn same_url(a: &str, b: &str) -> bool {
 /// XC's install of a new guest binary. It pushes the binary into the
 /// instance as `/usr/local/bin/maxd` and restarts `maxhq-guest` through
 /// exec.
-pub trait Upgrader: Send + Sync + 'static {
+pub trait Containers: Send + Sync + 'static {
     /// Installs `binary` in `instance` and restarts its guest service.
     fn upgrade(&self, instance: InstanceName, binary: PathBuf) -> BoxFuture<Result<(), String>>;
+    /// Stops a systemd unit in `instance` and resolves once all it ran has
+    /// ended. A unit that isn't there, or a container that's stopped, runs
+    /// nothing, so that counts too.
+    fn stop_unit(&self, instance: InstanceName, unit: String) -> BoxFuture<Result<(), String>>;
 }
 
 /// XI's broker for Codex access tokens.
@@ -249,9 +255,9 @@ pub struct Config {
     pub github: Arc<dyn GithubTokens>,
     /// The GitLab broker, [`GitlabProjects`] in `maxd`.
     pub gitlab: Arc<dyn GitlabTokens>,
-    /// XC's guest install.
-    pub upgrader: Arc<dyn Upgrader>,
-    /// The binary [`Upgrader`] installs, from [`guest_binary`].
+    /// What reaches a container without its guest.
+    pub containers: Arc<dyn Containers>,
+    /// The binary [`Containers`] installs, from [`guest_binary`].
     pub guest_binary: Option<PathBuf>,
     /// XF's transfers.
     pub files: Arc<dyn GuestFiles>,
@@ -291,6 +297,8 @@ struct State {
 
 /// One container workspace.
 struct Entry {
+    /// The container, which Incus reaches while the link is down.
+    instance: InstanceName,
     /// Names the task, so a replaced one can't touch its successor's entry.
     task_id: u64,
     task: JoinHandle<()>,
@@ -381,12 +389,13 @@ impl Guests {
             Arc::downgrade(&self.shared),
             task_id,
             workspace,
-            instance,
+            instance.clone(),
             repo,
         ));
         state.workspaces.insert(
             workspace,
             Entry {
+                instance,
                 task_id,
                 task,
                 link: None,
@@ -559,6 +568,23 @@ impl HolderPlaces for Guests {
             Arc::downgrade(&self.shared),
             workspace,
         )))
+    }
+
+    fn end_outside(
+        &self,
+        workspace: WorkspaceId,
+        session: SessionId,
+    ) -> BoxFuture<Result<(), String>> {
+        let instance =
+            (self.shared.lock().workspaces.get(&workspace)).map(|entry| entry.instance.clone());
+        let containers = self.shared.config.containers.clone();
+        Box::pin(async move {
+            let instance =
+                instance.ok_or_else(|| "this device no longer has the container".to_owned())?;
+            containers
+                .stop_unit(instance, maxhq_hold::unit_name(session))
+                .await
+        })
     }
 
     fn changes(&self) -> BoxStream<'static, PlaceChange> {

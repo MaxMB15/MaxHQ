@@ -885,6 +885,15 @@ pub fn turn(activity: &Activity) -> Turn {
     }
 }
 
+/// The state a list or a wait reports for an agent: how its turn stands, or
+/// that it can't be reached, when nobody can tell whether it still runs.
+pub fn state_name(activity: &Activity) -> &'static str {
+    match activity {
+        Activity::NotAccessible => "unreachable",
+        other => turn(other).name(),
+    }
+}
+
 /// Whether an agent that moved from `from` to `to` wakes the agent that
 /// started it: a turn that ran ended, or the agent asks something or
 /// stopped. Coming up idle after a start or a resume isn't a turn, so it
@@ -1936,6 +1945,10 @@ mod tests {
         assert_eq!(turn(&Activity::Error { reason: "x".into() }), Turn::Stopped);
         assert!(!Turn::Working.is_settled());
         assert!(Turn::NeedsInput.is_settled());
+        // It ends a wait as a stop does, and doesn't pass for one.
+        assert_eq!(turn(&Activity::NotAccessible), Turn::Stopped);
+        assert_eq!(state_name(&Activity::NotAccessible), "unreachable");
+        assert_eq!(state_name(&Activity::Busy), "working");
     }
 
     #[test]
