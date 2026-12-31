@@ -69,6 +69,8 @@ impl Stat {
     }
 
     /// Its mode's nine lowest bits, or none on a system without modes.
+    // The mode is a `u16` on a Mac and a `u32` on Linux.
+    #[allow(clippy::useless_conversion)]
     pub fn mode(&self) -> Option<u32> {
         Some(u32::from(self.0.st_mode) & 0o777)
     }

@@ -872,7 +872,9 @@ fn an_ask_never_lands_in_another_checkout_than_the_one_that_was_opened() {
     tree.git(&["worktree", "add", "--quiet", "trees/one"]);
     let cwd = tree.at("trees/one");
     let ask = |top: &Path, ask: FilesAsk| run(&cwd, top.to_str(), ask, &tree.home(true));
-    let Ok(FilesAnswer::Read { part }) = ask(&cwd, reads("src/main.rs")) else {
+    // As `open` names it, which on Windows isn't how the test's folder does.
+    let opened = tree.root().join("trees").join("one");
+    let Ok(FilesAnswer::Read { part }) = ask(&opened, reads("src/main.rs")) else {
         panic!("it reads");
     };
     // It goes, and a build that still runs makes its folder again.
@@ -887,7 +889,7 @@ fn an_ask_never_lands_in_another_checkout_than_the_one_that_was_opened() {
         folders: vec![String::new()],
     };
     for what in [reads("src/main.rs"), write(), delete(), list()] {
-        let no = ask(&cwd, what.clone()).unwrap_err();
+        let no = ask(&opened, what.clone()).unwrap_err();
         assert_eq!(no.why, FilesWhy::Moved, "{what:?}");
     }
     assert_eq!(tree.text("src/main.rs"), "one\ntwo\nthree\n");
