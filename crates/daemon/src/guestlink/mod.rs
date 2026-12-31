@@ -27,6 +27,7 @@ use std::time::Duration;
 use futures::stream::{BoxStream, StreamExt};
 use maxhq_core::forge::{Forge, RepoRef};
 use maxhq_protocol::changes::{ChangesAsk, ChangesRead};
+use maxhq_protocol::files::{FilesAnswer, FilesAsk};
 use maxhq_protocol::find::PathMatch;
 use maxhq_protocol::guest::{
     FolderScan, GuestPort, GuestToHost, HostToGuest, SessionFork, TokenReply, WatchedHolder,
@@ -667,6 +668,30 @@ impl HolderPlaces for Guests {
                 .map_err(|err| err.to_string())?;
             match reply {
                 GuestToHost::ChangesRead { result, .. } => result.and_then(crate::changes::checked),
+                other => Err(link::unexpected(&other)),
+            }
+        })
+    }
+
+    fn files(
+        &self,
+        workspace: WorkspaceId,
+        cwd: String,
+        ask: FilesAsk,
+    ) -> BoxFuture<Result<FilesAnswer, String>> {
+        let link = self.shared.link(workspace);
+        Box::pin(async move {
+            let link = link.ok_or_else(|| link::DOWN.to_owned())?;
+            let reply = link
+                .request(crate::files::GUEST_WAIT, |req| HostToGuest::Files {
+                    req,
+                    cwd,
+                    ask,
+                })
+                .await
+                .map_err(|err| err.to_string())?;
+            match reply {
+                GuestToHost::Filed { answer, .. } => Ok(*answer),
                 other => Err(link::unexpected(&other)),
             }
         })

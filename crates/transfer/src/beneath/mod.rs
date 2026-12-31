@@ -203,6 +203,12 @@ impl Dir {
         Ok(entries.map(|(name, _)| name).collect())
     }
 
+    /// The names in this folder, UTF-8 or not, each with what it is when the
+    /// folder says so by itself, without following a link.
+    pub fn entries(&self) -> io::Result<Vec<(OsString, Option<FileType>)>> {
+        imp::entries(&self.handle)
+    }
+
     /// Where the link `name` here points.
     pub fn read_link(&self, name: impl AsRef<OsStr>) -> io::Result<OsString> {
         imp::read_link(&self.handle, name.as_ref())
@@ -363,7 +369,7 @@ impl Dir {
     }
 
     /// Moves `name` here to `to` in `into`, failing if `to` is taken.
-    pub(crate) fn move_to(&self, name: &OsStr, into: &Dir, to: &OsStr) -> io::Result<()> {
+    pub fn move_to(&self, name: &OsStr, into: &Dir, to: &OsStr) -> io::Result<()> {
         imp::rename(&self.handle, name, &into.handle, to, false)
     }
 }

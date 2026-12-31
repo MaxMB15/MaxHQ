@@ -58,6 +58,11 @@ impl Stat {
         Some(self.0.st_uid)
     }
 
+    /// Whether its owner may not write it.
+    pub fn read_only(&self) -> bool {
+        !Mode::from_raw_mode(self.0.st_mode).contains(Mode::WUSR)
+    }
+
     /// Whether any of its execute bits is set.
     pub fn executable(&self) -> bool {
         Mode::from_raw_mode(self.0.st_mode).intersects(Mode::XUSR | Mode::XGRP | Mode::XOTH)

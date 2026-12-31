@@ -36,6 +36,8 @@ minisign-verify.workspace = true
 quick-xml.workspace = true
 # Network access: its own certificate, TLS and the link's WebSocket.
 rcgen.workspace = true
+# Looks for text in files, for the editor.
+regex.workspace = true
 # APNs takes HTTP/2 only.
 reqwest = { workspace = true, features = ["http2"] }
 ring.workspace = true

@@ -13,6 +13,7 @@ use std::time::Duration;
 
 use futures::stream::{BoxStream, StreamExt};
 use maxhq_protocol::changes::{ChangesAsk, ChangesOf, ChangesPart, ChangesRead};
+use maxhq_protocol::files::{FileSide, FilesAnswer, FilesAsk, FilesWhy};
 use maxhq_protocol::find::{PathKind, PathMatch};
 use maxhq_protocol::frame::{encode_message, MAX_FRAME_LEN};
 use maxhq_protocol::guest::{
@@ -1522,6 +1523,43 @@ async fn a_changes_read_runs_in_the_guest_and_its_answer_is_checked() {
         let (read, ()) = within(async { tokio::join!(read, answer) }).await;
         assert_eq!(read.is_ok(), fine);
     }
+}
+
+#[tokio::test]
+async fn the_editors_asks_go_to_the_guest_that_has_the_files() {
+    let mut host = Host::new(QUIET);
+    let workspace = WorkspaceId::generate();
+    let name = instance("mhq-files");
+    let guest = FakeGuest::bind(&host.socket(&name));
+    host.guests.add(workspace, name, None);
+    let (mut peer, _) = guest.accept(VERSION, Vec::new()).await;
+    host.up(workspace).await;
+
+    let ask = FilesAsk::Read {
+        path: "a.txt".into(),
+        side: FileSide::Disk,
+        from: 0,
+        version: None,
+        secret: false,
+    };
+    // Nothing in the answer is checked here. `files::answer` does that.
+    let read = host
+        .guests
+        .files(workspace, "/path/to/work".into(), ask.clone());
+    let sent = FilesAnswer::Refused {
+        why: FilesWhy::Missing,
+        reason: "It isn't there.".into(),
+    };
+    let answer = async {
+        let HostToGuest::Files { req, cwd, ask: got } = peer.recv().await else {
+            panic!("expected the ask");
+        };
+        assert_eq!((cwd.as_str(), got), ("/path/to/work", ask.clone()));
+        let answer = Box::new(sent.clone());
+        peer.send(&GuestToHost::Filed { req, answer }).await;
+    };
+    let (read, ()) = within(async { tokio::join!(read, answer) }).await;
+    assert_eq!(read, Ok(sent));
 }
 
 #[tokio::test]

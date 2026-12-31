@@ -196,6 +196,10 @@ impl Manager {
                 self.read_changes(conn, *key, *agent, ask.clone());
                 return;
             }
+            ClientMessage::Files { key, at, ask } => {
+                self.files(conn, *key, *at, ask.clone());
+                return;
+            }
             ClientMessage::ReadSavedFiles { key, device } => {
                 self.read_saved(conn, *key, *device);
                 return;
@@ -472,7 +476,6 @@ impl Manager {
             | ClientMessage::ListFolder { .. }
             | ClientMessage::FindProjectCommands { .. }
             | ClientMessage::MakeFolder { .. }
-            | ClientMessage::Files { .. }
             | ClientMessage::AddProject { .. }
             | ClientMessage::RemoveProject { .. }
             | ClientMessage::Notices { .. }

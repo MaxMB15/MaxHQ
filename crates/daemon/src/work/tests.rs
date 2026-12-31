@@ -1637,8 +1637,9 @@ fn where_work_lands_in_a_checkout_that_isnt_there_yet_is_where_it_lands_once_it_
 /// The steps in a container, each end in a work folder of its own.
 mod inside {
     use super::*;
+    use crate::guest::apart::{Asked, Said};
     use crate::guest::worktree::prepare;
-    use crate::work::boxed::{serve, Asked, Inside, Said};
+    use crate::work::boxed::{serve, Inside, Step};
     use maxhq_protocol::guest::{WorkAnswer, WorkStep};
     use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 
@@ -1922,12 +1923,14 @@ mod inside {
         for req in 1..=2 {
             let asked = Asked {
                 req,
-                repo: None,
-                step: WorkStep::Look {
-                    cwd: cwd.display().to_string(),
-                    has: Vec::new(),
-                    env: None,
-                    others: Vec::new(),
+                ask: Step {
+                    repo: None,
+                    step: WorkStep::Look {
+                        cwd: cwd.display().to_string(),
+                        has: Vec::new(),
+                        env: None,
+                        others: Vec::new(),
+                    },
                 },
             };
             let mut line = serde_json::to_vec(&asked).unwrap();
@@ -1938,7 +1941,7 @@ mod inside {
         let mut heard = Vec::new();
         for _ in 0..2 {
             let line = lines.next_line().await.unwrap().unwrap();
-            let said: Said = serde_json::from_str(&line).unwrap();
+            let said: Said<WorkAnswer> = serde_json::from_str(&line).unwrap();
             assert!(matches!(said.answer, WorkAnswer::Looked { look } if look.boxed));
             heard.push(said.req);
         }

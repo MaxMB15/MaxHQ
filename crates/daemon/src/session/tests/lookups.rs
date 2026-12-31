@@ -8,6 +8,7 @@
 use maxhq_core::excerpt::file_name;
 use maxhq_protocol::changes::{ChangesAsk, ChangesOf, ChangesPart, ChangesRead};
 use maxhq_protocol::context::InlineRef;
+use maxhq_protocol::files::{FilesAnswer, FilesAsk, FilesAt, FilesWhy};
 use maxhq_protocol::find::{AgentExcerpt, GitItemSearch, PathKind, PathMatch};
 use maxhq_protocol::processes::ProcessSignal;
 use maxhq_protocol::timeline::AttachmentKind;
@@ -229,6 +230,64 @@ async fn the_changes_read_comes_from_the_agents_folder() {
         })
         .await;
     assert_eq!(reason(&read), "This device doesn't have that agent.");
+}
+
+#[tokio::test]
+async fn the_editor_opens_the_agents_or_the_workspaces_files() {
+    let mut h = Harness::new();
+    fs::write(h.folder.join("notes.txt"), "one\n").unwrap();
+    let (agent, _) = h.start_claude(None).await;
+    let Some(Entity::Agent(found)) = h.hub.get(&EntityKey::Agent(agent)) else {
+        panic!("the agent is there");
+    };
+    let workspace = found.workspace;
+    let list = || FilesAsk::List {
+        folders: vec![String::new()],
+    };
+    for at in [FilesAt::Agent { agent }, FilesAt::Workspace { workspace }] {
+        let ask = list();
+        let answer = h.act(|key| ClientMessage::Files { key, at, ask }).await;
+        let ActionOutcome::Files { answer } = answer else {
+            panic!("{answer:?}");
+        };
+        let FilesAnswer::Listed { folders } = *answer else {
+            panic!("{answer:?}");
+        };
+        assert!(folders[0].entries.iter().any(|one| one.name == "notes.txt"));
+    }
+    let at = FilesAt::Agent {
+        agent: AgentId::generate(),
+    };
+    let ask = list();
+    let answer = h.act(|key| ClientMessage::Files { key, at, ask }).await;
+    let ActionOutcome::Files { answer } = answer else {
+        panic!("{answer:?}");
+    };
+    assert!(matches!(
+        *answer,
+        FilesAnswer::Refused {
+            why: FilesWhy::Unreachable,
+            ..
+        }
+    ));
+
+    // A write that's sent again gets its first answer.
+    let key = IdempotencyKey::generate();
+    let mut made = Vec::new();
+    for _ in 0..2 {
+        h.phone.send(ClientMessage::Files {
+            key,
+            at: FilesAt::Agent { agent },
+            ask: FilesAsk::Write {
+                path: "new.txt".into(),
+                base: None,
+                edits: Vec::new(),
+            },
+        });
+        made.push(h.phone.result(key).await);
+    }
+    assert_eq!(made[0], made[1]);
+    assert!(h.folder.join("new.txt").exists());
 }
 
 #[tokio::test]

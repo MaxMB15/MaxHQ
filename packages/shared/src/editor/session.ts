@@ -79,6 +79,7 @@ export const createEditorSession = (
 			unwatch();
 			watch?.stop();
 			watch = null;
+			explorer.stop();
 			documents.dispose();
 		},
 	};

@@ -24,30 +24,36 @@ use maxhq_protocol::time::Timestamp;
 use maxhq_protocol::work::{WorkLanding, WorkStays};
 use maxhq_protocol::worktrees::ProjectWorktrees;
 use serde::{Deserialize, Serialize};
-use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWrite, AsyncWriteExt, BufReader};
-use tokio::sync::mpsc;
+use tokio::io::{AsyncRead, AsyncWrite};
 use tracing::warn;
 
 use super::{landing, lock, look, private, Expected, Home, Look, Where, Works, GONE, KEPT};
 use crate::clean_up::hold;
 use crate::db::Db;
+use crate::guest::apart::{self, Talk};
 use crate::guest::worktree;
 use crate::worktrees::{self, Tree};
 
-/// What `maxd guest` asks of the process that runs the steps, a line each.
-#[derive(Debug, Serialize, Deserialize)]
-pub(crate) struct Asked {
-    pub(crate) req: u64,
-    /// The repository the container checks out, as the host says.
+/// A step, for the repository the container checks out, as the host says.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub(crate) struct Step {
     pub(crate) repo: Option<String>,
     pub(crate) step: WorkStep,
 }
 
-/// What that process answers, a line each.
-#[derive(Debug, Serialize, Deserialize)]
-pub(crate) struct Said {
-    pub(crate) req: u64,
-    pub(crate) answer: WorkAnswer,
+/// What the process that runs the steps is asked and answers.
+pub(crate) struct Work;
+
+impl Talk for Work {
+    type Ask = Step;
+    type Answer = WorkAnswer;
+    const WHAT: &'static str = "moves work";
+    const STOPPED: &'static str = "The step stopped halfway.";
+    const TOO_LONG: &'static str = "It has too many files for one move.";
+
+    fn refused(reason: String) -> WorkAnswer {
+        WorkAnswer::Refused { reason }
+    }
 }
 
 /// The work underway in this container.
@@ -260,41 +266,14 @@ fn said(outcome: ActionOutcome) -> WorkAnswer {
 pub(crate) async fn serve(
     inside: Arc<Inside>,
     from: impl AsyncRead + Unpin,
-    mut to: impl AsyncWrite + Unpin,
+    to: impl AsyncWrite + Unpin,
     quiet: Duration,
 ) -> io::Result<()> {
-    let mut lines = BufReader::new(from).lines();
-    let (tx, mut answers) = mpsc::unbounded_channel::<Said>();
-    let mut running = 0usize;
-    loop {
-        tokio::select! {
-            line = lines.next_line() => {
-                let Some(line) = line? else {
-                    return Ok(());
-                };
-                let asked: Asked = serde_json::from_str(&line)?;
-                running += 1;
-                let (inside, tx) = (inside.clone(), tx.clone());
-                tokio::spawn(async move {
-                    let Asked { req, repo, step } = asked;
-                    let answer = inside.answer(repo.as_deref(), step).await;
-                    let _ = tx.send(Said { req, answer });
-                });
-            }
-            Some(said) = answers.recv() => {
-                running -= 1;
-                let mut line = serde_json::to_vec(&said)?;
-                line.push(b'\n');
-                to.write_all(&line).await?;
-                to.flush().await?;
-            }
-            () = tokio::time::sleep(quiet), if running == 0 => {
-                if inside.is_idle() {
-                    return Ok(());
-                }
-            }
-        }
-    }
+    let answer = |Step { repo, step }| {
+        let inside = Arc::clone(&inside);
+        async move { inside.answer(repo.as_deref(), step).await }
+    };
+    apart::serve::<Work, _>(from, to, quiet, answer, || inside.is_idle()).await
 }
 
 /// How long the process stays with nothing to do.
@@ -303,29 +282,10 @@ const QUIET: Duration = Duration::from_secs(5 * 60);
 /// `maxd guest work <folder> <work>`: runs the steps on stdin until that
 /// ends, as whoever started it.
 pub(crate) fn main(dir: &Path, work: &Path) -> std::process::ExitCode {
-    use std::process::ExitCode;
-
-    crate::init_logging();
-    let runtime = match crate::multi_thread_runtime() {
-        Ok(runtime) => runtime,
-        Err(err) => {
-            warn!("couldn't start the runtime: {err}");
-            return ExitCode::FAILURE;
-        }
-    };
-    let served = runtime.block_on(async {
+    apart::main::<Work>(async {
         let inside = Arc::new(Inside::open(dir, work.to_owned()).await?);
         serve(inside, tokio::io::stdin(), tokio::io::stdout(), QUIET)
             .await
             .map_err(|err| err.to_string())
-    });
-    // A read of stdin can't be called off, and it would hold this up.
-    runtime.shutdown_background();
-    match served {
-        Ok(()) => ExitCode::SUCCESS,
-        Err(reason) => {
-            warn!("the steps of an agent's move stopped: {reason}");
-            ExitCode::FAILURE
-        }
-    }
+    })
 }

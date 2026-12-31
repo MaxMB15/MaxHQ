@@ -29,6 +29,8 @@ pub mod files;
 mod accounts;
 #[cfg(unix)]
 mod agent;
+#[cfg_attr(not(unix), allow(dead_code))]
+pub(crate) mod apart;
 #[cfg(unix)]
 mod catalog;
 #[cfg(unix)]

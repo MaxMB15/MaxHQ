@@ -74,10 +74,32 @@ pub(super) struct Writer<'a> {
     /// Part of the names of the files it makes, which nobody else uses.
     id: &'a str,
     goes: Goes<'a>,
+    /// Whether you change the file yourself, in the editor. Then it may be in
+    /// a repository of its own, keeps its exact mode, and one with a second
+    /// name parts from it, as with any program that replaces a file.
+    by_you: bool,
     /// The folders it left empty that stay.
     emptied: RefCell<BTreeSet<Vec<u8>>>,
     #[cfg(test)]
     test: super::hook::Hook,
+}
+
+/// Puts `bytes` in the file at `path`, which has to hold `was` until the very
+/// moment they go in, or nothing for a new file. It's for the editor.
+pub(crate) fn put(
+    root: &Path,
+    path: &RelPath,
+    was: Option<&Contents>,
+    bytes: &[u8],
+) -> Result<(), Left> {
+    // A name of its own, so what an earlier one had to leave is in no one's
+    // way.
+    let id = uuid::Uuid::now_v7().simple().to_string();
+    let writer = Writer {
+        by_you: true,
+        ..Writer::open(root, &id[24..], &|_, _| false).map_err(failed)?
+    };
+    writer.put(path, was, bytes)
 }
 
 /// The names a change uses beside a file.
@@ -102,6 +124,7 @@ impl<'a> Writer<'a> {
             root: Dir::open(root)?,
             id,
             goes,
+            by_you: false,
             emptied: RefCell::default(),
             #[cfg(test)]
             test: super::hook::Hook::default(),
@@ -131,6 +154,25 @@ impl<'a> Writer<'a> {
             }
         }
         result
+    }
+
+    /// Puts `bytes` in the file at `path`, as [`put`] does.
+    pub(super) fn put(
+        &self,
+        path: &RelPath,
+        was: Option<&Contents>,
+        bytes: &[u8],
+    ) -> Result<(), Left> {
+        let now = Holds {
+            kind: was.map_or(Kind::File, |was| was.kind),
+            id: Id::of(ObjectKind::Blob, bytes),
+        };
+        self.change(&Change {
+            path,
+            was: was.map(Holds::of),
+            now: Some((now, bytes)),
+            mode: None,
+        })
     }
 
     fn change_in(&self, folders: &[&[u8]], change: &Change<'_>) -> Result<(), Left> {
@@ -261,7 +303,7 @@ impl<'a> Writer<'a> {
                 None => return Ok(None),
             }
             at = at.subdir(&name).map_err(failed)?;
-            if is_repository(&at).map_err(failed)? {
+            if !self.by_you && is_repository(&at).map_err(failed)? {
                 return Err(Left::Repository);
             }
         }
@@ -280,6 +322,7 @@ impl<'a> Writer<'a> {
     ) -> Result<(), Left> {
         self.at(Step::Write).map_err(failed)?;
         if let Some(old) = old
+            && !self.by_you
             && dir.stat(old).map_err(failed)?.second_name()
         {
             return Err(Left::Linked);
@@ -299,6 +342,7 @@ impl<'a> Writer<'a> {
         if let Some(old) = old
             && dir.stat(old).map_err(failed)?.kind().is_file()
         {
+            let program = (!self.by_you).then_some(program);
             take_after(&file, &dir.read_regular(old).map_err(failed)?, program)?;
         } else if let Some(mode) = mode {
             fsmode::set_file_mode(&file, mode).map_err(failed)?;
@@ -516,8 +560,9 @@ fn is_repository(dir: &Dir) -> io::Result<bool> {
 }
 
 /// Gives a new file the mode of the one whose place it takes, but for
-/// whether it runs. One that belongs to another user stays that user's.
-fn take_after(file: &File, old: &File, program: bool) -> Result<(), Left> {
+/// whether it runs when `program` says. One that belongs to another user
+/// stays that user's.
+fn take_after(file: &File, old: &File, program: Option<bool>) -> Result<(), Left> {
     let (meta, new) = (
         old.metadata().map_err(failed)?,
         file.metadata().map_err(failed)?,
@@ -530,10 +575,10 @@ fn take_after(file: &File, old: &File, program: bool) -> Result<(), Left> {
         return file.set_permissions(meta.permissions()).map_err(failed);
     }
     let mode = fsmode::mode_of(&meta) & 0o777;
-    let mode = if program {
-        mode | (mode & 0o444) >> 2
-    } else {
-        mode & !0o111
+    let mode = match program {
+        Some(true) => mode | (mode & 0o444) >> 2,
+        Some(false) => mode & !0o111,
+        None => mode,
     };
     fsmode::set_file_mode(file, mode).map_err(failed)
 }

@@ -1050,6 +1050,9 @@ struct Manager {
     /// The files saved around agents' turns, and the messages that wait for
     /// a save.
     files_saved: saves::TurnFiles,
+    /// The files agents edited lately, which tells an open editor whose a
+    /// change is.
+    edits: crate::files::Edits,
     /// The files that go back with a conversation.
     files_back: rewind_files::FilesBack,
     /// Each container workspace's guest link, as last heard.
@@ -1236,6 +1239,7 @@ impl Manager {
             makes: config.makes,
             worktrees: worktrees::Worktrees::default(),
             files_saved: saves::TurnFiles::new(config.saves),
+            edits: crate::files::Edits::default(),
             files_back: rewind_files::FilesBack::default(),
             links: HashMap::new(),
             summaries: HashMap::new(),

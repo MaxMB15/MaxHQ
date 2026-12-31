@@ -31,6 +31,7 @@ use thiserror::Error;
 
 use crate::agents::ToolImage;
 use crate::changes::{ChangesAsk, ChangesRead};
+use crate::files::{FilesAnswer, FilesAsk};
 use crate::find::PathMatch;
 use crate::frame::{DecodeError, Frame, FrameDecoder, MAX_FRAME_LEN};
 use crate::ids::{
@@ -50,7 +51,7 @@ use crate::work::{WorkLanding, WorkLook, WorkPack, WorkPlace, WorkState};
 use crate::workflow::{NodeDetail, RunSnapshot};
 
 /// The guest link version. Host and guest must match it exactly.
-pub const GUEST_PROTOCOL_VERSION: u32 = 19;
+pub const GUEST_PROTOCOL_VERSION: u32 = 20;
 
 /// The most bytes a message body from the guest may take, 4 MiB.
 pub const MAX_MESSAGE_LEN: usize = 4 * 1024 * 1024;
@@ -232,6 +233,16 @@ pub enum HostToGuest {
         cwd: String,
         /// What to read.
         ask: ChangesAsk,
+    },
+    /// Reads, writes, watches or searches the files around `cwd`, as user
+    /// `agent`, for the editor. New in guest protocol 20, [`FILES_SINCE`].
+    Files {
+        /// Matches the [`GuestToHost::Filed`].
+        req: u64,
+        /// The agent's folder, inside the container.
+        cwd: String,
+        /// What to do.
+        ask: FilesAsk,
     },
     /// Copies a Claude session up to one of its turns, as user `agent`. New
     /// in guest protocol 15, [`FORK_SESSION_SINCE`].
@@ -749,6 +760,13 @@ pub enum GuestToHost {
         /// What it found, or why it couldn't read.
         result: Result<ChangesRead, String>,
     },
+    /// What came of a [`HostToGuest::Files`].
+    Filed {
+        /// The request's `req`.
+        req: u64,
+        /// The answer, which the host checks.
+        answer: Box<FilesAnswer>,
+    },
     /// What came of a [`HostToGuest::ForkSession`].
     SessionForked {
         /// The request's `req`.
@@ -1242,6 +1260,7 @@ impl HostToGuest {
             Self::ForkSession { .. } => FORK_SESSION_SINCE,
             Self::CheckFiles { .. } => CHECK_FILES_SINCE,
             Self::Work { .. } => WORK_SINCE,
+            Self::Files { .. } => FILES_SINCE,
             _ => 0,
         }
     }
@@ -1269,6 +1288,9 @@ pub const FORK_END_SINCE: u32 = 18;
 
 /// The first guest protocol that takes an agent's work along.
 pub const WORK_SINCE: u32 = 19;
+
+/// The first guest protocol that answers for the editor.
+pub const FILES_SINCE: u32 = 20;
 
 impl GuestToHost {
     /// The most bytes this message's JSON may take: [`MAX_LINE_MESSAGE_LEN`]
@@ -2062,6 +2084,14 @@ mod tests {
                 },
             ),
             (
+                "files",
+                HostToGuest::Files {
+                    req: 9,
+                    cwd: "/home/agent/work".into(),
+                    ask: FilesAsk::Open,
+                },
+            ),
+            (
                 "fork_session",
                 HostToGuest::ForkSession {
                     req: 9,
@@ -2558,6 +2588,13 @@ mod tests {
                 GuestToHost::ChangesRead {
                     req: 9,
                     result: Ok(ChangesRead::NoCheckout),
+                },
+            ),
+            (
+                "filed",
+                GuestToHost::Filed {
+                    req: 9,
+                    answer: Box::new(FilesAnswer::Done),
                 },
             ),
             (

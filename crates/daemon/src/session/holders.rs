@@ -20,6 +20,7 @@ use futures::stream::{self, BoxStream, StreamExt};
 use maxhq_hold::{Holds, Writer};
 use maxhq_protocol::acp::AcpEnvValue;
 use maxhq_protocol::changes::{ChangesAsk, ChangesRead};
+use maxhq_protocol::files::{FilesAnswer, FilesAsk};
 use maxhq_protocol::find::PathMatch;
 use maxhq_protocol::guest::{
     FolderScan, SessionFork, WatchedHolder, WorkAnswer, WorkStep, Worktree,
@@ -219,6 +220,17 @@ pub trait HolderPlaces: Send + Sync + 'static {
         cwd: String,
         ask: ChangesAsk,
     ) -> BoxFuture<Result<ChangesRead, String>> {
+        let _ = (workspace, cwd, ask);
+        Box::pin(async { Err("this maxd has no guest links yet".to_owned()) })
+    }
+    /// Has a workspace's guest answer an ask about the files around `cwd`,
+    /// for the editor. Nothing in the answer is checked yet.
+    fn files(
+        &self,
+        workspace: WorkspaceId,
+        cwd: String,
+        ask: FilesAsk,
+    ) -> BoxFuture<Result<FilesAnswer, String>> {
         let _ = (workspace, cwd, ask);
         Box::pin(async { Err("this maxd has no guest links yet".to_owned()) })
     }

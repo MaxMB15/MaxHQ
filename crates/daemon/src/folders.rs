@@ -62,12 +62,54 @@ const BUSY: &str = "maxd is still reading other folders. Try again in a moment."
 /// The turns the folder requests take on blocking threads.
 static TURNS: LazyLock<Arc<Semaphore>> = LazyLock::new(|| Arc::new(Semaphore::new(AT_ONCE)));
 
-/// The `MakeFolder` answers kept, by key.
-type Made = VecDeque<(IdempotencyKey, Arc<OnceCell<ActionOutcome>>)>;
+/// The last answers to requests that change something, by key, so a resend
+/// after a dropped connection gets the first one.
+pub struct Answers {
+    most: usize,
+    kept: Mutex<VecDeque<(IdempotencyKey, Arc<OnceCell<ActionOutcome>>)>>,
+}
 
-/// The last `MakeFolder` answers by key, so a resend after a dropped
-/// connection gets the first one instead of "there already".
-static MADE: LazyLock<Mutex<Made>> = LazyLock::new(Mutex::default);
+impl Answers {
+    /// Keeps the last `most` of them.
+    pub fn new(most: usize) -> Self {
+        Self {
+            most,
+            kept: Mutex::default(),
+        }
+    }
+
+    /// The first answer to the request with `key`, which `work` gives when
+    /// there's none yet. One it gives as an error isn't kept, so a resend
+    /// tries again.
+    pub async fn once(
+        &self,
+        key: IdempotencyKey,
+        work: impl Future<Output = Result<ActionOutcome, ActionOutcome>>,
+    ) -> ActionOutcome {
+        let answer = self.of(key);
+        match answer.get_or_try_init(|| work).await {
+            Ok(answer) => answer.clone(),
+            Err(answer) => answer,
+        }
+    }
+
+    /// Where the answer under `key` is kept, new or from an earlier send.
+    fn of(&self, key: IdempotencyKey) -> Arc<OnceCell<ActionOutcome>> {
+        let mut kept = self.kept.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some((_, answer)) = kept.iter().find(|(held, _)| *held == key) {
+            return Arc::clone(answer);
+        }
+        if kept.len() == self.most {
+            kept.pop_front();
+        }
+        let answer = Arc::new(OnceCell::new());
+        kept.push_back((key, Arc::clone(&answer)));
+        answer
+    }
+}
+
+/// The last `MakeFolder` answers, so a resend doesn't hear "there already".
+static MADE: LazyLock<Answers> = LazyLock::new(|| Answers::new(MADE_KEPT));
 
 /// Answers `ListFolder` for this device, `me`.
 pub async fn list(
@@ -116,8 +158,7 @@ pub async fn make(
     if device != me {
         return refused(OTHER_DEVICE);
     }
-    let answer = answer_for(key);
-    let made = answer.get_or_try_init(|| async move {
+    let made = async move {
         let home = std::env::home_dir();
         let made = move || Ok(make_at(home.as_deref(), &path));
         match in_turn(&TURNS, ANSWER_IN, MAKE_TOO_LONG, made).await {
@@ -126,26 +167,8 @@ pub async fn make(
             // Not kept, so a resend tries again.
             Err(reason) => Err(refused(reason)),
         }
-    });
-    match made.await {
-        Ok(answer) => answer.clone(),
-        Err(answer) => answer,
-    }
-}
-
-/// Where the answer to the `MakeFolder` under `key` is kept, new or the
-/// one an earlier send made.
-fn answer_for(key: IdempotencyKey) -> Arc<OnceCell<ActionOutcome>> {
-    let mut made = MADE.lock().unwrap_or_else(PoisonError::into_inner);
-    if let Some((_, answer)) = made.iter().find(|(kept, _)| *kept == key) {
-        return Arc::clone(answer);
-    }
-    if made.len() == MADE_KEPT {
-        made.pop_front();
-    }
-    let answer = Arc::new(OnceCell::new());
-    made.push_back((key, Arc::clone(&answer)));
-    answer
+    };
+    MADE.once(key, made).await
 }
 
 /// Runs `work` on a blocking thread once one of `turns` is free, and waits

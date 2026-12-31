@@ -1083,6 +1083,13 @@ async fn a_peer_link_carries_only_calls_wakes_and_answers() {
             device: b.id,
             path: "/tmp/example/new".into(),
         },
+        ClientMessage::Files {
+            key: IdempotencyKey::generate(),
+            at: maxhq_protocol::files::FilesAt::Agent {
+                agent: AgentId::derive("lead"),
+            },
+            ask: maxhq_protocol::files::FilesAsk::Open,
+        },
         // Its buttons run as you.
         ClientMessage::SetProjectCommands {
             key: IdempotencyKey::generate(),

@@ -65,7 +65,13 @@ export type Explorer = {
 	readonly held: () => { readonly folders: HeldFolder[]; readonly marks: string | null };
 	/** Takes in what a watch says changed. */
 	readonly changed: (change: DiskChange) => Promise<void>;
+	/** Drops what it still meant to read. */
+	readonly stop: () => void;
 };
+
+// Git looks at the whole checkout, so while an agent writes one file after
+// another the marks are read this often at most.
+const MARKS_EVERY_MS = 2_000;
 
 // What a folder shows for what's in it: the one that asks most of you.
 const WEIGHT: Record<MarkKind, number> = {
@@ -132,6 +138,8 @@ export const createExplorer = (files: CheckoutFiles, heldChanged: () => void): E
 	}));
 	let stamp: string | null = null;
 	let agreed: string | null = null;
+	let marksAt = 0;
+	let marksDue: ReturnType<typeof setTimeout> | undefined;
 
 	const read = async (folders: readonly string[]) => {
 		if (folders.length === 0) return;
@@ -182,8 +190,24 @@ export const createExplorer = (files: CheckoutFiles, heldChanged: () => void): E
 			return;
 		}
 		agreed = trusted;
+		marksAt = Date.now();
 		stamp = said.stamp;
 		store.setState({ marks: markPaths(said.marks), trust: null });
+	};
+
+	const marksSoon = () => {
+		// Until they're read the watch leaves git out, or it would say over
+		// and over that they're old.
+		stamp = null;
+		marksDue ??= setTimeout(
+			() => {
+				marksDue = undefined;
+				void readMarks()
+					.catch(() => {})
+					.then(heldChanged);
+			},
+			Math.max(0, marksAt + MARKS_EVERY_MS - Date.now())
+		);
 	};
 
 	return {
@@ -236,10 +260,13 @@ export const createExplorer = (files: CheckoutFiles, heldChanged: () => void): E
 			};
 		},
 		changed: async (change) => {
-			await Promise.all([
-				read(change.folders),
-				change.marks || change.files.length > 0 ? readMarks().catch(() => {}) : null,
-			]);
+			// Any change can differ from the last commit.
+			marksSoon();
+			await read(change.folders);
+		},
+		stop: () => {
+			clearTimeout(marksDue);
+			marksDue = undefined;
 		},
 	};
 };

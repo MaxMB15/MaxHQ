@@ -1574,8 +1574,10 @@ impl Connection {
             }
             // The editor's files answer the app, and a phone whose switch is
             // on, as the check above says.
-            ClientMessage::Files { key, at, ask } if self.terminal_caller().is_some() => {
-                self.answer_when(key, tokio::spawn(crate::files::answer(at, ask)));
+            message @ ClientMessage::Files { .. } if self.terminal_caller().is_some() => {
+                if let Some(client) = &self.client {
+                    client.send(message);
+                }
                 Ok(())
             }
             message @ ClientMessage::Files { .. } => {

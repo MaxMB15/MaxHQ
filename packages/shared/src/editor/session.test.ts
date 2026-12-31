@@ -254,6 +254,23 @@ describe("the Explorer", () => {
 		expect(row("target")?.entry).toMatchObject({ kind: "folder", ignored: true });
 	});
 
+	it("marks a file an agent changed since, and asks git now and then only", async () => {
+		const mock = mockEditor();
+		const files = vi.fn(mock.files);
+		const { session } = editor({ files });
+		await session.start();
+		await session.explorer.toggle("src");
+		const mark = () => session.explorer.store.getState().marks.get("src/new.rs");
+		for (let i = 0; i < 5; i += 1) {
+			mock.writeAs(AT, "agent-1", `src/new${i}.rs`, "");
+			await new Promise((resolve) => setTimeout(resolve, 20));
+		}
+		mock.writeAs(AT, "agent-1", "src/new.rs", "");
+		await vi.waitFor(() => expect(mark()).toBe("untracked"), { timeout: 5_000 });
+		const reads = files.mock.calls.filter(([, ask]) => ask.kind === "marks").length;
+		expect(reads).toBeLessThanOrEqual(3);
+	});
+
 	it("asks about the repository's settings before git reads its marks", async () => {
 		const { session } = editor(mockEditor(), { kind: "agent", agent: UNTRUSTED_AGENT });
 		await session.start();
