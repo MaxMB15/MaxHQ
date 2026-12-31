@@ -8,7 +8,7 @@ import { useI18n, formatNumber } from "@maxhq/shared/i18n";
 import { useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
-import type { Agent, AttentionId } from "@maxhq/shared/bindings";
+import type { Agent, AttentionId, Timestamp } from "@maxhq/shared/bindings";
 import { formatClock } from "@maxhq/shared/status/format";
 import { type NeedsYouItem } from "@maxhq/shared/view/select";
 
@@ -22,6 +22,7 @@ import { promptOfEvent } from "../attention/prompt";
 import { usePromptTones } from "../attention/prompt-prefs";
 import { MacTag } from "../macs/MacTag";
 import { LastActive } from "./AgentRow";
+import { DismissButton } from "./DismissButton";
 import { ROW, rowLook } from "./row-look";
 
 /**
@@ -35,6 +36,7 @@ export const NeedsYou = ({
 	placeOf,
 	tagOf,
 	onOpen,
+	onDismiss,
 	now,
 }: {
 	items: readonly NeedsYouItem[];
@@ -42,6 +44,8 @@ export const NeedsYou = ({
 	placeOf: (agent: Agent) => string;
 	tagOf: (agent: Agent) => string | null;
 	onOpen: (agent: Agent, attention?: AttentionId) => void;
+	/** Dismisses what an agent asked up to a time, or null where its device can't keep that. */
+	onDismiss: (agent: Agent, through: Timestamp) => (() => void) | null;
 	now: number;
 }) => {
 	const { t } = useI18n();
@@ -61,8 +65,12 @@ export const NeedsYou = ({
 					</View>
 				) : null}
 			</View>
-			{items.map(({ agent, attention, kind, actions }) => {
+			{items.map(({ agent, attention, kind, actions, through }) => {
 				const tag = tagOf(agent);
+				const endOf = (until: Timestamp) => {
+					const dismiss = onDismiss(agent, until);
+					return dismiss ? <DismissButton onPress={dismiss} /> : undefined;
+				};
 				if (kind === "action") {
 					return actions.map((event) => (
 						<ActionEventCard
@@ -72,6 +80,7 @@ export const NeedsYou = ({
 							vendor={agent.vendor}
 							title={agent.title}
 							tag={tag ? <MacTag name={tag} /> : undefined}
+							end={endOf(event.created_at)}
 							onOpen={() => onOpen(agent, event.id)}
 						/>
 					));
@@ -85,6 +94,7 @@ export const NeedsYou = ({
 						title={agent.title}
 						place={placeOf(agent)}
 						tag={tag ? <MacTag name={tag} /> : undefined}
+						end={endOf(through)}
 						onOpen={() => onOpen(agent)}
 						readOnly={agent.control === "observed"}
 					/>
@@ -110,6 +120,7 @@ export const NeedsYou = ({
 						</View>
 						{tag ? <MacTag name={tag} /> : null}
 						<LastActive agent={agent} now={now} />
+						{endOf(through)}
 					</Pressable>
 				);
 			})}

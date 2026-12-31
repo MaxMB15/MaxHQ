@@ -75,6 +75,24 @@ pub struct Notifications {
     kind: Kind,
 }
 
+/// What you did with a notification.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Press {
+    /// You clicked it, which opens the agent it's about.
+    Open(AgentId),
+    /// You pressed its Dismiss, by the notification's ID. Closing it by
+    /// hand only takes it off screen, so tidying them up dismisses nothing.
+    Dismiss(String),
+}
+
+/// What hears what you do with a notification.
+type OnPress = Box<dyn Fn(Press) + Send + Sync>;
+
+/// The label of a notification's Dismiss, in English as the rest of it.
+const DISMISS_LABEL: &str = "Dismiss";
+/// What the system calls that button.
+const DISMISS: &str = "dismiss";
+
 /// Which sender shows this app's notifications.
 enum Kind {
     /// Notification Center, on a Mac when the app runs from its bundle.
@@ -93,10 +111,10 @@ impl Notifications {
     /// sender for the notifier, which shows only what the settings let
     /// through.
     pub fn start(
-        on_click: impl Fn(AgentId) + Send + Sync + 'static,
+        on_press: impl Fn(Press) + Send + Sync + 'static,
         prefs: NotificationPrefs,
     ) -> (Self, Box<dyn NotificationSender>) {
-        let (system, kind) = system_sender(on_click);
+        let (system, kind) = system_sender(on_press);
         let prefs = LivePrefs::new(prefs);
         let filtered = Filtered::new(system.clone(), prefs.clone());
         let this = Self {
@@ -112,9 +130,9 @@ impl Notifications {
 /// desktop.
 #[cfg(any(target_os = "linux", windows))]
 fn system_sender(
-    on_click: impl Fn(AgentId) + Send + Sync + 'static,
+    on_press: impl Fn(Press) + Send + Sync + 'static,
 ) -> (Arc<dyn NotificationSender + Sync>, Kind) {
-    let desktop = Arc::new(desktop::Desktop::start(Box::new(on_click)));
+    let desktop = Arc::new(desktop::Desktop::start(Box::new(on_press)));
     (desktop.clone(), Kind::Desktop(desktop))
 }
 
@@ -122,14 +140,14 @@ fn system_sender(
 /// app runs from its bundle. Anything else only logs.
 #[cfg(not(any(target_os = "linux", windows)))]
 fn system_sender(
-    on_click: impl Fn(AgentId) + Send + Sync + 'static,
+    on_press: impl Fn(Press) + Send + Sync + 'static,
 ) -> (Arc<dyn NotificationSender + Sync>, Kind) {
     #[cfg(target_os = "macos")]
-    if let Some(sender) = macos::Center::start(Box::new(on_click)) {
+    if let Some(sender) = macos::Center::start(Box::new(on_press)) {
         return (Arc::new(sender), Kind::Center);
     }
     #[cfg(not(target_os = "macos"))]
-    drop(on_click);
+    drop(on_press);
     tracing::info!("notifications only go to the log in this build");
     (Arc::new(maxhq_app::notify::LogSender), Kind::Log)
 }

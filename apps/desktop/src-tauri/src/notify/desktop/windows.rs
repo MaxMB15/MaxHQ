@@ -13,17 +13,17 @@ use std::collections::VecDeque;
 use std::sync::Arc;
 
 use maxhq_app::notify::Notification;
-use maxhq_protocol::ids::AgentId;
-use windows::core::{IInspectable, Ref, Result, HSTRING};
+use windows::core::{IInspectable, Interface, Ref, Result, HSTRING};
 use windows::Data::Xml::Dom::XmlDocument;
 use windows::Foundation::TypedEventHandler;
 use windows::UI::Notifications::{
-    NotificationSetting, ToastNotification, ToastNotificationManager, ToastNotifier,
+    NotificationSetting, ToastActivatedEventArgs, ToastNotification, ToastNotificationManager,
+    ToastNotifier,
 };
 
 use super::super::content::{toast_tag, toast_xml, TOAST_GROUP};
-use super::super::NotificationPermission;
-use super::{Abilities, Content, OnClick};
+use super::super::{NotificationPermission, Press, DISMISS};
+use super::{Abilities, Content, OnPress};
 use crate::native::windows::APP_ID;
 
 /// How many toasts the app holds on to for their clicks. An agent shows
@@ -37,7 +37,7 @@ pub use std::sync::mpsc::{channel as jobs, Receiver as Queue, Sender as Jobs};
 
 /// The toasts the app has shown.
 pub struct Screen {
-    on_click: Arc<dyn Fn(AgentId) + Send + Sync>,
+    on_press: Arc<dyn Fn(Press) + Send + Sync>,
     /// The app's notifier, when Windows gave one.
     notifier: Option<ToastNotifier>,
     /// The toasts on screen or in Action Center, newest last, by tag.
@@ -45,12 +45,12 @@ pub struct Screen {
 }
 
 impl Screen {
-    pub fn new(on_click: OnClick) -> Self {
+    pub fn new(on_press: OnPress) -> Self {
         let notifier = notifier()
             .inspect_err(|error| tracing::warn!(%error, "Windows has no toasts for the app"))
             .ok();
         Self {
-            on_click: Arc::from(on_click),
+            on_press: Arc::from(on_press),
             notifier,
             held: VecDeque::new(),
         }
@@ -88,10 +88,18 @@ impl Screen {
         let tag = toast_tag(&notification.id);
         toast.SetTag(&HSTRING::from(&tag))?;
         toast.SetGroup(&HSTRING::from(TOAST_GROUP))?;
-        let (on_click, agent) = (self.on_click.clone(), notification.agent);
+        let (on_press, agent) = (self.on_press.clone(), notification.agent);
+        let id = notification.id.clone();
         toast.Activated(&TypedEventHandler::<ToastNotification, IInspectable>::new(
-            move |_: Ref<ToastNotification>, _: Ref<IInspectable>| {
-                on_click(agent);
+            move |_: Ref<ToastNotification>, pressed: Ref<IInspectable>| {
+                // A click on the toast itself comes with no arguments.
+                let button = (pressed.ok())
+                    .and_then(|pressed| pressed.cast::<ToastActivatedEventArgs>())
+                    .and_then(|pressed| pressed.Arguments());
+                on_press(match button {
+                    Ok(button) if button.to_string_lossy() == DISMISS => Press::Dismiss(id.clone()),
+                    _ => Press::Open(agent),
+                });
                 Ok(())
             },
         ))?;

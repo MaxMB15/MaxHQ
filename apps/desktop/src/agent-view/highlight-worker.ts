@@ -8,43 +8,11 @@
 // asks for it.
 
 import { CODE_THEME, codeColors } from "@maxhq/shared/agent-view/highlight";
-import type { HighlighterCore, LanguageRegistration } from "shiki/core";
+import type { HighlighterCore } from "shiki/core";
 
+import { GRAMMARS } from "./grammars";
 import type { HighlightJob, HighlightReply, Language, Lines } from "./highlight";
 import { regexFor } from "./highlight-regex";
-
-type Grammar = () => Promise<{ default: LanguageRegistration[] }>;
-
-// Vite needs each dynamic import spelled out to find it. The dev server loads
-// each one on demand, and a build folds them all into the worker's one file.
-export const GRAMMARS = {
-	c: () => import("shiki/langs/c.mjs"),
-	cpp: () => import("shiki/langs/cpp.mjs"),
-	css: () => import("shiki/langs/css.mjs"),
-	diff: () => import("shiki/langs/diff.mjs"),
-	dockerfile: () => import("shiki/langs/dockerfile.mjs"),
-	go: () => import("shiki/langs/go.mjs"),
-	html: () => import("shiki/langs/html.mjs"),
-	ini: () => import("shiki/langs/ini.mjs"),
-	java: () => import("shiki/langs/java.mjs"),
-	javascript: () => import("shiki/langs/javascript.mjs"),
-	json: () => import("shiki/langs/json.mjs"),
-	jsonc: () => import("shiki/langs/jsonc.mjs"),
-	jsx: () => import("shiki/langs/jsx.mjs"),
-	kotlin: () => import("shiki/langs/kotlin.mjs"),
-	nix: () => import("shiki/langs/nix.mjs"),
-	python: () => import("shiki/langs/python.mjs"),
-	ruby: () => import("shiki/langs/ruby.mjs"),
-	rust: () => import("shiki/langs/rust.mjs"),
-	shellscript: () => import("shiki/langs/shellscript.mjs"),
-	sql: () => import("shiki/langs/sql.mjs"),
-	swift: () => import("shiki/langs/swift.mjs"),
-	toml: () => import("shiki/langs/toml.mjs"),
-	tsx: () => import("shiki/langs/tsx.mjs"),
-	typescript: () => import("shiki/langs/typescript.mjs"),
-	xml: () => import("shiki/langs/xml.mjs"),
-	yaml: () => import("shiki/langs/yaml.mjs"),
-} satisfies Record<Language, Grammar>;
 
 // The theme's colors as the app's `--code-*` tokens, so highlighted code
 // takes the app's theme.

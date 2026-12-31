@@ -9,12 +9,16 @@
 //! no updater permission of its own. The rules for when the app offers
 //! updates are in [`maxhq_app::app_update`].
 
+#[cfg(target_os = "macos")]
+mod in_place;
+
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use maxhq_app::app_update::{
     self, NoUpdates, UpdatePrefs, UpdateStatus, CHECK_EVERY, FIRST_CHECK_AFTER,
 };
+use maxhq_app::leaving::Leave;
 use maxhq_app::App;
 use maxhq_protocol::time::Timestamp;
 use serde::{Deserialize, Serialize};
@@ -24,6 +28,7 @@ use tauri_plugin_updater::{Update, UpdaterExt};
 use tauri_specta::Event;
 
 use crate::fleet_signature;
+use crate::leaving;
 use crate::native::NativeError;
 
 /// How long a look for an update may take.
@@ -176,8 +181,8 @@ impl Updates {
         );
         let mut downloaded = 0u64;
         let mut shown = Progress::default();
-        let installed = update
-            .download_and_install(
+        let archive = update
+            .download(
                 |chunk, total| {
                     downloaded += chunk as u64;
                     if shown.moved(downloaded, total) {
@@ -201,8 +206,17 @@ impl Updates {
                 },
             )
             .await;
-        match installed {
+        // Nothing goes into place while a file here isn't saved. On Windows
+        // that ends the app by itself.
+        if archive.is_ok() && !self.may_restart(app, &version).await? {
+            return Ok(());
+        }
+        match archive.and_then(|archive| put_in_place(&update, &archive)) {
             Ok(()) => {
+                // You may have typed on as it went into place.
+                if !self.may_restart(app, &version).await? {
+                    return Ok(());
+                }
                 tracing::info!(%version, "installed the update, restarting");
                 app.restart()
             }
@@ -220,6 +234,50 @@ impl Updates {
             }
         }
     }
+}
+
+impl Updates {
+    /// Whether the app may restart, which a file that isn't saved asks you.
+    /// When you stay, the update is on offer again.
+    async fn may_restart(&self, app: &AppHandle, version: &str) -> Result<bool, NativeError> {
+        let version = version.to_owned();
+        match leaving::may_leave(app).await {
+            Leave::Yes => Ok(true),
+            Leave::No => {
+                self.set(app, UpdateStatus::Available { version });
+                Ok(false)
+            }
+            Leave::Silent => {
+                let message = "the window doesn't answer, and it has files that aren't saved";
+                self.set(
+                    app,
+                    UpdateStatus::Failed {
+                        reason: message.to_owned(),
+                        version: Some(version),
+                    },
+                );
+                Err(NativeError::failed(message))
+            }
+        }
+    }
+}
+
+/// Puts a downloaded and checked update in the app's place. On a Mac it
+/// goes into the app's own folder, so the Dock keeps its icon. Where that
+/// can't be, as in an app another user owns, the plugin puts a new folder in
+/// place, and asks for an administrator when it needs one.
+fn put_in_place(update: &Update, archive: &[u8]) -> tauri_plugin_updater::Result<()> {
+    #[cfg(target_os = "macos")]
+    match app_update::Install::this_app().and_then(app_update::Install::mac_bundle) {
+        Some(app) => match in_place::install(app, archive) {
+            Ok(()) => return Ok(()),
+            Err(error) => {
+                tracing::warn!(%error, "couldn't update inside the app's folder, replacing it");
+            }
+        },
+        None => tracing::warn!("couldn't tell where the app is, leaving it to the updater"),
+    }
+    update.install(archive)
 }
 
 /// How far the download has got, as last shown. It moves on each whole

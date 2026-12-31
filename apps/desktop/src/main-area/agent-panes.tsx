@@ -23,15 +23,12 @@ import {
 	type IDockviewHeaderActionsProps,
 	type IDockviewPanelHeaderProps,
 	type IDockviewPanelProps,
-	type DockviewPanelApi,
 	type ReactContextMenuItemConfig,
 } from "dockview-react";
 import {
 	type ReactNode,
-	type SVGProps,
 	useCallback,
 	useEffect,
-	useLayoutEffect,
 	useMemo,
 	useRef,
 	useState,
@@ -44,15 +41,17 @@ import { SessionMoved } from "@/agent-view/outside-banner";
 import { useServices, useSteady, useUi, useView } from "@/app/services";
 import { ChangesPaneFor } from "@/changes/changes-pane";
 import { useTheme } from "@/app/theme";
+import { EditorPane, EditorTab } from "@/editor/pane-parts";
 import { ErrorBoundary } from "@/components/error-boundary";
-import { CutText } from "@/components/ui/cut-text";
 import { ActivityDot } from "@/components/status/dots";
+import { closePanel, closePanels } from "@/layout/close-guard";
 import { canSplit, dockGroup, splitGroup, toggleMaximized } from "@/layout/commands";
 import { paneAgent } from "@/layout/pane-id";
 import {
 	AGENT_PANE,
 	CHANGES_PANE,
 	changesTitle,
+	EDITOR_PANE,
 	FILE_PANE,
 	NOTE_PANE,
 	type PaneParams,
@@ -67,7 +66,6 @@ import { ariaKeys, keyHint, SHORTCUTS, type Shortcut, watchShortcuts } from "@/l
 import { useWindowVisible } from "@/layout/shown";
 import { windowLabel } from "@/layout/storage";
 import { syncPanes } from "@/layout/sync";
-import { keepTabInSight } from "@/layout/tab-strip";
 import { useNow } from "@maxhq/shared/lib/clock";
 import { cn } from "@/lib/utils";
 import { useOpenNote } from "@/notes/open";
@@ -89,6 +87,7 @@ import { FileDiff, FileText, NotebookText, Workflow } from "lucide-react";
 import { useDockSize } from "./dock-size";
 import { Empty } from "./empty";
 import { NoPane } from "./no-pane";
+import { Icon, PaneTab, useDockValue, usePanelVisible } from "./pane-tab";
 
 const THEME: DockviewTheme = {
 	name: "maxhq",
@@ -97,26 +96,6 @@ const THEME: DockviewTheme = {
 	dndOverlayMounting: "absolute",
 	dndPanelOverlay: "group",
 };
-
-type Disposable = { dispose: () => void };
-
-// A dockview value as React state, read again whenever `on` fires.
-const useDockValue = <T,>(on: (notify: () => void) => Disposable, read: () => T): T => {
-	const subscribe = useCallback(
-		(notify: () => void) => {
-			const listening = on(notify);
-			return () => listening.dispose();
-		},
-		[on]
-	);
-	return useSyncExternalStore(subscribe, read);
-};
-
-const usePanelVisible = (api: DockviewPanelApi): boolean =>
-	useDockValue(
-		useCallback((notify) => api.onDidVisibilityChange(notify), [api]),
-		() => api.isVisible
-	);
 
 const useFloating = (group: DockviewGroupPanel): boolean =>
 	useDockValue(
@@ -129,25 +108,6 @@ const useMaximized = (containerApi: DockviewApi, group: DockviewGroupPanel): boo
 		useCallback((notify) => containerApi.onDidMaximizedGroupChange(notify), [containerApi]),
 		() => group.api.isMaximized()
 	);
-
-const Icon = ({ size = 13, children, ...props }: SVGProps<SVGSVGElement> & { size?: number }) => {
-	useI18n();
-	return (
-		<svg
-			aria-hidden="true"
-			width={size}
-			height={size}
-			viewBox="0 0 24 24"
-			fill="none"
-			stroke="currentColor"
-			strokeWidth={2}
-			strokeLinecap="round"
-			{...props}
-		>
-			{children}
-		</svg>
-	);
-};
 
 const HeaderButton = ({
 	label,
@@ -190,85 +150,6 @@ const HeaderButton = ({
 		>
 			{children}
 		</button>
-	);
-};
-
-// A tab's frame: what it starts with, its title, what follows, and a close
-// button. A middle click closes it too.
-const PaneTab = ({
-	api,
-	title,
-	visible,
-	lead,
-	strong,
-	waiting,
-	children,
-}: {
-	api: DockviewPanelApi;
-	title: string;
-	visible: boolean;
-	lead: ReactNode;
-	strong?: boolean;
-	waiting?: boolean;
-	children?: ReactNode;
-}) => {
-	const { t } = useI18n();
-
-	const middle = useRef(false);
-	const frame = useRef<HTMLDivElement>(null);
-	// dockview scrolls the strip to the shown tab before its title draws, so
-	// the strip can stop short, and it leaves the tab where it is as the strip
-	// gets narrower.
-	useLayoutEffect(
-		() => (visible && frame.current ? keepTabInSight(frame.current) : undefined),
-		[visible]
-	);
-	return (
-		<div
-			ref={frame}
-			data-needs-input={waiting ? "" : undefined}
-			className="group/tab flex h-full items-center gap-[7px] pr-2 pl-3 select-none"
-			onPointerDown={(e) => {
-				middle.current = e.button === 1;
-			}}
-			onPointerUp={(e) => {
-				if (middle.current && e.button === 1) api.close();
-				middle.current = false;
-			}}
-			onPointerLeave={() => {
-				middle.current = false;
-			}}
-		>
-			{lead}
-			<CutText
-				text={title}
-				// The open tab shows whole, beside its group's buttons.
-				className={cn(
-					"max-w-[clamp(6ch,calc(100cqw-240px),28ch)]",
-					strong && "font-[650] text-foreground"
-				)}
-			/>
-			{children}
-			<button
-				type="button"
-				aria-label={t("Close {{title}}", { title: title })}
-				title={t("Close {{value1}}", { value1: keyHint(SHORTCUTS.close) })}
-				className={cn(
-					"hit grid size-4 shrink-0 place-items-center rounded-[4px] text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:opacity-100",
-					!visible && "opacity-0 group-hover/tab:opacity-100"
-				)}
-				onPointerDown={(e) => e.preventDefault()}
-				onClick={(e) => {
-					e.preventDefault();
-					e.stopPropagation();
-					api.close();
-				}}
-			>
-				<Icon size={10} strokeWidth={2.4}>
-					<path d="M6 6l12 12M18 6L6 18" />
-				</Icon>
-			</button>
-		</div>
 	);
 };
 
@@ -801,13 +682,11 @@ export const tabMenuFor =
 		return [
 			...layout,
 			"separator",
-			row({ label: t("Close"), shortcut: SHORTCUTS.close, run: () => panel.api.close() }),
+			row({ label: t("Close"), shortcut: SHORTCUTS.close, run: () => closePanel(panel) }),
 			row({
 				label: t("Close others"),
 				disabled: others.length === 0,
-				run: () => {
-					for (const other of others) other.api.close();
-				},
+				run: () => void closePanels(others),
 			}),
 			row({
 				label: t("Reopen closed pane"),
@@ -859,6 +738,7 @@ export const AgentPanes = ({ hidden }: { hidden: boolean }) => {
 					[WORKFLOW_PANE]: RunPane,
 					[NOTE_PANE]: NotePane,
 					[FILE_PANE]: FilePane,
+					[EDITOR_PANE]: EditorPane,
 					[CHANGES_PANE]: ChangesPane,
 					[VISUAL_PANE]: VisualPane,
 					[TERMINAL_PANE]: TerminalPane,
@@ -868,6 +748,7 @@ export const AgentPanes = ({ hidden }: { hidden: boolean }) => {
 					[WORKFLOW_PANE]: RunTab,
 					[NOTE_PANE]: NoteTab,
 					[FILE_PANE]: FileTab,
+					[EDITOR_PANE]: EditorTab,
 					[CHANGES_PANE]: ChangesTab,
 					[VISUAL_PANE]: VisualTab,
 					[TERMINAL_PANE]: TerminalTab,

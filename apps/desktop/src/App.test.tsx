@@ -157,7 +157,7 @@ describe("App", () => {
 			expect(within(now).queryByRole("button", { name: RELEASE_PROMPT })).toBeNull()
 		);
 		expect(within(now).getAllByRole("listitem")).toHaveLength(count - 1);
-		expect(bell).toHaveAccessibleName(`${count - 1} notifications, 5 agents need you`);
+		expect(bell).toHaveAccessibleName(`${count - 1} notifications, 4 agents need you`);
 
 		const row = within(agentsNav()).getByRole("option", { name: /Release checklist/ });
 		expect(within(row).getByRole("img", { name: "Needs input" })).toBeInTheDocument();

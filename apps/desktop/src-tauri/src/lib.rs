@@ -11,6 +11,7 @@ mod commands;
 mod fleet_signature;
 mod key_home;
 mod launch;
+mod leaving;
 mod mac_maxd;
 mod native;
 mod notify;
@@ -33,6 +34,7 @@ use maxhq_app::app_update::UpdatePrefs;
 use maxhq_app::devices::{self, Devices};
 use maxhq_app::editors;
 use maxhq_app::hang_watch::{self, HangWatch, Step};
+use maxhq_app::leaving::Leaving;
 use maxhq_app::media::{self, Served};
 use maxhq_app::navigation;
 use maxhq_app::notify::NotificationPrefs;
@@ -42,6 +44,7 @@ use maxhq_app::view::{Emit, View};
 use maxhq_app::viewer;
 use maxhq_app::{App, Opening, Shell};
 use maxhq_protocol::ids::AgentId;
+use maxhq_protocol::message::ActionOutcome;
 use maxhq_protocol::model::MacStart;
 use maxhq_protocol::state::Delta;
 use serde::{Deserialize, Serialize};
@@ -53,6 +56,8 @@ use tauri::{
     AppHandle, Manager, UriSchemeContext, UriSchemeResponder, Webview, Window, WindowEvent,
 };
 use tauri_specta::{collect_commands, collect_events, Builder, Event};
+
+use crate::notify::Press;
 
 /// Sent with the view's changes, oldest first, at most once a frame.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Type, Event)]
@@ -104,6 +109,9 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             commands::mask_output,
             key_home::app_key_home,
             key_home::keep_app_key_in,
+            leaving::set_unsaved,
+            leaving::leave_heard,
+            leaving::leave_answered,
             native::check_spelling,
             native::spelling_menu,
             native::missing_dictionaries,
@@ -115,6 +123,7 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             native::describe_paths,
             native::trash_offered,
             native::reveal_download,
+            native::reveal_file,
             native::save_export,
             native::pick_path,
             notify::notification_prefs,
@@ -158,6 +167,7 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             ViewChanged,
             FocusAgent,
             OpenAsked,
+            leaving::LeaveAsked,
             speech::SpeechChanged,
             updater::AppUpdateChanged
         ])
@@ -251,6 +261,7 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             maxhq_protocol::message::DISPATCHER_FILES_SINCE,
         )
         .constant("CLONE_URL_SINCE", maxhq_protocol::message::CLONE_URL_SINCE)
+        .constant("PUT_BACK_SINCE", maxhq_protocol::message::PUT_BACK_SINCE)
         .constant(
             "OWN_PROJECTS_SINCE",
             maxhq_protocol::message::OWN_PROJECTS_SINCE,
@@ -557,6 +568,7 @@ pub fn run() {
         .invoke_handler(native::invoke_handler(builder.invoke_handler()))
         .on_window_event(|window, event| {
             native::on_window_event(window, event);
+            leaving::on_window_event(window, event);
             forget_closed(window, event);
         })
         .on_page_load(|webview, payload| {
@@ -577,12 +589,18 @@ pub fn run() {
             let registry = open_registry(app.handle())?;
             let handle = app.handle().clone();
             let (notifications, sender) = notify::Notifications::start(
-                move |agent| focus_agent(&handle, agent),
+                move |press| match press {
+                    Press::Open(agent) => focus_agent(&handle, agent),
+                    Press::Dismiss(id) => dismiss_notification(&handle, id),
+                },
                 NotificationPrefs::load(&registry),
             );
             app.manage(notifications);
             app.manage(updater::Updates::new(UpdatePrefs::load(&registry)));
             app.manage(ScreenOn::start(&registry));
+            app.manage(Leaving::default());
+            #[cfg(target_os = "macos")]
+            leaving::hold_quits(app.handle());
             app.manage(suggest::Suggesting::default());
             app.manage(suggest::Drafting::default());
             let view = View::new(emit, sender);
@@ -854,6 +872,9 @@ fn release_reloaded(webview: &Webview, payload: &PageLoadPayload<'_>) {
     if let Some(app) = webview.try_state::<App>() {
         app.release_window(webview.label());
     }
+    if let Some(leaving) = webview.try_state::<Leaving>() {
+        leaving.page_gone();
+    }
     speech::left(webview.label(), webview.app_handle());
 }
 
@@ -913,6 +934,18 @@ fn focus_agent(app: &AppHandle, agent: AgentId) {
     if let Err(error) = (FocusAgent { agent }).emit(app) {
         tracing::warn!(%error, "couldn't ask the webview to focus an agent");
     }
+}
+
+/// Dismisses what the notification `id` waits on you with, on every device.
+fn dismiss_notification(app: &AppHandle, id: String) {
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        match app.state::<App>().dismiss_notification(&id).await {
+            Ok(ActionOutcome::Done) => {}
+            Ok(outcome) => tracing::warn!(id, ?outcome, "couldn't dismiss a notification"),
+            Err(error) => tracing::warn!(id, %error, "couldn't dismiss a notification"),
+        }
+    });
 }
 
 /// Shows the main window and brings it to the front.

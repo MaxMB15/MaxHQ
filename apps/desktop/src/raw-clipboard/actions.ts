@@ -8,6 +8,11 @@
 // text into a file, no pictures or files taken in and nothing corrected. A
 // clipboard with no plain text pastes nothing.
 //
+// The usual keys on raw text keep what isn't formatting: a pill or a visual
+// copied in MaxHQ stays one in MaxHQ, in a clipboard type no other app
+// reads, a screenshot and files go in as they are, and text too long for a
+// message as a file. The other key and its menu item type the text alone.
+//
 // Two things bring it here. The keys set in Settings are heard before
 // anything else on the page, the text boxes and the webview's own key
 // bindings included, since on a Mac Control and a letter moves the cursor
@@ -179,10 +184,15 @@ const pastedText = (data: DataTransfer): string | null => {
 /** Does an edit the webview asks the page about as raw text. Returns whether it did. */
 const takeEvent = (edit: ClipboardEdit, data: DataTransfer, target: RawTarget): boolean => {
 	if (edit !== "copy" && !target.editable()) return false;
+	if (edit === "paste" && target.takes?.(data)) return false;
 	const text = edit === "paste" ? pastedText(data) : target.selected();
 	if (text === null) return false;
 	if (edit === "paste") target.insert(text);
-	else data.setData("text/plain", text);
+	else {
+		data.setData("text/plain", text);
+		for (const [type, held] of Object.entries(target.carried?.() ?? {}))
+			data.setData(type, held);
+	}
 	if (edit === "cut") target.remove();
 	return true;
 };

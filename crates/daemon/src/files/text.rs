@@ -242,8 +242,7 @@ fn decode(bytes: &[u8], encoding: FileEncoding, into: &mut String) {
             _ => char::from(byte),
         })),
         FileEncoding::Utf16Le | FileEncoding::Utf16Be => {
-            let units = bytes.chunks_exact(2).map(|two| {
-                let two = [two[0], two[1]];
+            let units = bytes.as_chunks::<2>().0.iter().map(|&two| {
                 if encoding == FileEncoding::Utf16Le {
                     u16::from_le_bytes(two)
                 } else {

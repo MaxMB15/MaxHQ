@@ -185,7 +185,7 @@ To restart the CLI alone once the turn ends, right-click the agent, or open **Me
 Type a trigger in the composer to pick something, and it goes in as a pill the agent can read.
 
 - `@` picks files, folders, agents and notes.
-- `#` picks pull requests and issues. Pasting a GitHub link to one, such as a pull request on owner/repo, turns it into a pill too. In a GitLab project `#` picks merge requests and issues, a pasted link to one on a GitLab a device is signed in to becomes a pill, and so does a project's path with a number typed after it, such as group/sub/app#12.
+- `#` picks pull requests and issues. Pasting a GitHub link to one with formatting, `⌃⇧V`, turns it into a pill too, such as a pull request on owner/repo. `⌘V` leaves it as text. In a GitLab project `#` picks merge requests and issues, a link to one on a GitLab a device is signed in to becomes a pill the same way, and so does a project's path with a number typed after it, such as group/sub/app#12.
 - `$` picks skills.
 - `/` as the first word lists the agent's commands. See the next section.
 
@@ -358,7 +358,7 @@ The sidebar works as an inbox: agents that need you rise to **Needs you**, and t
 
 A settled agent moves to the **Settled** shelf and MaxHQ stops its process. New activity brings it back. Press ⇧⌘P to pin an agent to the top. ⌘Z undoes the last change while its notice shows.
 
-**Needs you** holds only agents waiting on an answer, such as an approval card or a question. An agent that finished a turn you haven't read stays under its project, marked **Done, unread**, and ⌘J skips it. The bell and the app's badge still count it while **Finished** is picked under **Badge** in Settings, under **Notifications**, as it is at first. Opening the agent clears it.
+**Needs you** holds only agents waiting on an answer, such as an approval card or a question. An agent that finished a turn you haven't read stays under its project, marked **Done, unread**, and ⌘J skips it. The bell and the app's badge still count it while **Finished** is picked under **Badge** in Settings, under **Notifications**, as it is at first. Opening the agent clears it. To take an agent out of **Needs you** without answering it, point at its row there and click the ×. It still waits, and says **Input** in gray under its project. See [Dismiss what you don't want to hear about](notifications.md#dismiss-what-you-dont-want-to-hear-about).
 
 Right-click an agent, or click its **⋯**, for **Settle**, **Snooze**, **Pin**, **Rename** and more. Select several to act on them at once.
 
@@ -375,7 +375,7 @@ The dot by each agent and the line under its name say what it's doing, in the si
 - **Waiting**: its turn ended, but it waits on work of its own and goes on by itself when that ends. The line says what: **Waiting on 2 agents**, **Waiting on pnpm test**, or **Waiting · wakes at 14:20** for a wakeup it set. Its dot spins, unless your system asks for reduced motion. A waiting agent never counts on the badge, and Stop still stops it.
 - **Done · serving**: its turn ended and it left something running, such as a dev server. The line names the lowest port it serves, as in **Done · serving :5173**, or else what runs.
 
-A command shows what it prints while it runs: the last lines sit under its step and follow the end, for a command in the background too. Scroll up in them and they hold still until you're back at the end. Click the step to see all of the output, and again to leave only its line. Once the command ends, the step is one line again, unless you opened it. The phone shows fewer lines. With Claude Code, the output starts about two seconds in, and an older version of it shows the output only at the end.
+A command shows what it prints while it runs: the last lines sit under its step and follow the end, for a command in the background too. Scroll up in them and they hold still until you're back at the end. **Show all** above them opens all of the output. Click the step to leave only its line for as long as the command runs, and again to open all of the output. Once the command ends, the step is one line again, unless you opened it. The phone shows fewer lines. With Claude Code, the output starts about two seconds in, and an older version of it shows the output only at the end.
 
 Claude Code and Codex agents get two tools of their own for this, which need no permission. **Post an update** posts the update. **Wait on a background command** marks a command or monitor the agent started in the background, so it stays **Waiting** until that ends; only Claude Code has background commands to mark. Every agent can use it to wait on a command you ran with ! and sent it, as [Terminals and ! commands](terminals.md) says.
 
@@ -552,14 +552,14 @@ Scroll up and a **Jump to latest** pill shows at the bottom. It reads "3 new ite
 
 <!-- id: agents-composer/copy -->
 
-Select part of an agent's reply and copy it with ⌘C. It goes on the clipboard twice: as Markdown, for a composer, a terminal or an editor, and as plain HTML, for a document, a chat or a mail.
+Select part of an agent's reply and copy it with ⌘C. You get its Markdown as the agent wrote it, as plain text only.
 
 - Headings, lists, links, tables and code blocks keep their Markdown. Math comes back as `$...$`, and a Mermaid diagram as its source.
 - A selection inside one code block copies just the code. A formula or a diagram copies whole, even from part of it.
-- A selection that runs past one reply, or one in a message you wrote, copies the way a browser would.
-- To copy a whole reply, point at it and click the copy button under it, **Copy the reply as Markdown**. It puts the HTML on the clipboard too.
+- A selection that runs over several messages copies each one's Markdown, and a line for each step between them.
+- To copy a whole reply, point at it and click the copy button under it, **Copy the reply as Markdown**.
 - **Copy as Markdown** in the agent's **More** menu copies the whole conversation, and **Export as Markdown…** saves it in a file.
-- **Copy as raw text**, `⌃⇧C`, copies the Markdown alone. The **Keyboard** card in Settings can swap it with ⌘C. See [Settings](settings.md).
+- **Copy with formatting**, `⌃⇧C`, puts plain HTML on the clipboard too, for a document, a chat or a mail. The **Keyboard** card in Settings can swap it with ⌘C, and the copy button then adds the HTML as well. See [Settings](settings.md).
 
 ## Open a file an agent names
 
@@ -763,15 +763,48 @@ To hide the line, open Settings, then **Chat**, and turn off **Files a turn edit
 <!-- id: agents-composer/open-in -->
 <!-- covers: settings/open-in -->
 
-Open the folder an agent works in with **Open in** in its header's **More** menu. MaxHQ opens it in Cursor or VS Code, even in a container on another device.
+Open the folder an agent works in with **Open in** in its header. **MaxHQ** opens it right here, beside your agents, on any device and in any container. See [Edit files in MaxHQ](#edit-files-in-maxhq). Cursor and VS Code open it too, even in a container on another device.
 
 To choose the editor, open Settings, then **Chat**, and pick a **Default editor** in the **Open in** card:
 
-- **Last used** opens the one you used last.
-- **Cursor** or **VS Code** always opens that one.
+- **Last used** opens the one you used last, and **MaxHQ** until you pick another.
+- **MaxHQ**, **Cursor** or **VS Code** always opens that one.
 - **None** hides the buttons.
 
-The same editor opens files from file rows.
+The same editor opens files from file rows. With MaxHQ, a path in a message opens there too, at its line. Pictures, PDFs, 3D models and files outside the folder open in the file viewer.
+
+## Edit files in MaxHQ
+
+<!-- id: agents-composer/editor -->
+<!-- covers: settings/file-editor -->
+
+Click **Open in MaxHQ** in an agent's header. Its files show in a column beside the sidebar, where its sub-agents otherwise are, and a file you click opens beside the agent. Close the column with its arrow or `⌘B`, and the sub-agents come back.
+
+- One click shows a file in a tab in italics, which the next file takes over. A double click, a change to the file or moving its tab keeps it.
+- The three icons on top are the **Explorer**, **Search** and **Source control**. Source control lists what changed since the last commit, and a click shows a file's changes, which you can edit. Commit, Push and Open PR are in the **Changes** pane, behind the button on top.
+- In the Explorer, right-click for a new file or folder, Rename, Delete and the path to copy. On this Mac, **Reveal in Finder** shows the file there. A name such as `src/new/file.ts` makes its folders too. Drag a file to move it, or onto a message to attach it. **Undo** brings back what you deleted.
+- Names git ignores are gray. A lock marks a file that looks like it holds a secret. It opens once you click **Show it**, and Search leaves it out.
+- `⌘P` goes to a file by its name, and `⇧⌘F` searches the text of all of them.
+
+A dot on a tab says the file isn't saved. `⌘S` saves it, and closing it asks. So does closing the window, quitting MaxHQ and an update that restarts it, with one list of every file. Changes you haven't saved don't last through a restart of the app.
+
+**An agent works in the same files.** What it writes shows in the file you have open as it happens, and fades from its color.
+
+- When you both changed other lines, both changes stay and nothing asks.
+- When you both changed the same lines, a bar over the file asks. **Compare** shows both, **Keep mine** keeps your text for you to save, and **Take theirs** brings in the agent's. `⌘Z` takes that back.
+- Its name over the file, with two arrows, steps through what it changed there. Click the name to go to that edit in its conversation.
+
+Bars in the margin mark lines that differ from the last commit. Click one to see what was there, and **Revert these lines** to put it back.
+
+Select lines and click **Ask**, or press `⌘I`, to put them in the agent's message. **Comment** keeps your words on them, and **Add to message** at the bottom sends all your comments together.
+
+The **Editor** card in Settings, **Chat**, sets how it looks and saves:
+
+- **Save by itself**: when you say so, which is how it starts, a second after you stop typing, or when you leave the file. Agents see your change once it's saved.
+- **Text size** and **Tab size**. A file's own indents win over the tab size, and the line under a file changes it for that file.
+- **Wrap long lines** and the **Minimap**, the small picture of the file at its right.
+
+The device needs a maxd that opens files. An older one says to update it. A file larger than 8 MB doesn't open here. The phone has no editor.
 
 ## Let an agent show you things
 

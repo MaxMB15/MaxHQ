@@ -78,6 +78,8 @@ beforeEach(() => {
 	clipboard.written = [];
 	clipboard.edits = [];
 	clipboard.webview = () => {};
+	// Raw text on the other keys, until a test turns it around.
+	setUsualForms({ copy: "formatted", paste: "formatted" });
 });
 
 afterEach(() => {
@@ -408,21 +410,62 @@ describe("the usual keys in the composer on raw text", () => {
 		expect(pillsIn(textbox)).toEqual([]);
 	});
 
-	it("paste a copied visual as its block, and as a pill with the other key", async () => {
-		renderComposer();
+	it("paste a visual copied in MaxHQ as its pill, and as its block from the menu", async () => {
+		const native = fakeNative({ spelling: true });
+		native.native.spellingMenu.mockResolvedValueOnce({ kind: "page", index: 3 });
+		renderComposer({ native });
 		const textbox = await findTextbox();
 		const copied = dataOf();
-		writeVisual(copied, VISUAL);
+		writeVisual(copied, VISUAL, true);
+		expect(copied.types).not.toContain("text/html");
 		await usual("paste", textbox, copied);
-		expect(textIn(textbox)).toBe(copied.getData("text/plain"));
-		expect(pillsIn(textbox)).toEqual([]);
+		await waitFor(() => expect(pillsIn(textbox)).toHaveLength(1));
 
-		clipboard.webview = (edit) => void usual(edit, textbox, copied);
-		await press(textbox, "v");
+		clipboard.text = copied.getData("text/plain");
+		await act(async () => {
+			fireEvent.contextMenu(textbox, { clientX: 10, clientY: 10 });
+		});
+		await waitFor(() => expect(textIn(textbox)).toContain(clipboard.text));
+		expect(pillsIn(textbox)).toHaveLength(1);
+	});
+
+	it("paste text too long for a message as a file", async () => {
+		renderComposer();
+		const textbox = await findTextbox();
+		await usual("paste", textbox, dataOf({ "text/plain": "a".repeat(40 * 1024) }));
 		await waitFor(() => expect(pillsIn(textbox)).toHaveLength(1));
 	});
 
-	it("copy a visual's pill as its block alone, and whole with the other key", async () => {
+	it("show pasted Markdown as it's written, and typed Markdown as it reads", async () => {
+		renderComposer();
+		const textbox = await findTextbox();
+		await type(textbox, "**typed**");
+		expect(textbox.querySelector(".qm-strong")).not.toBeNull();
+		act(() => {
+			editorOf(textbox).commands.clearContent();
+		});
+		await usual("paste", textbox, dataOf({ "text/plain": "# Plan\n\n- **one**\n\n`two`" }));
+		expect(textIn(textbox)).toBe("# Plan\n\n- **one**\n\n`two`");
+		expect(textbox.querySelector("[class*=qm-]")).toBeNull();
+
+		// A message of its own after it reads as Markdown again.
+		act(() => {
+			editorOf(textbox).commands.clearContent();
+		});
+		await type(textbox, "**typed**");
+		expect(textbox.querySelector(".qm-strong")).not.toBeNull();
+	});
+
+	it("leave a line as it reads when what's pasted in it is only words", async () => {
+		renderComposer();
+		const textbox = await findTextbox();
+		await type(textbox, "**typed** ");
+		await usual("paste", textbox, dataOf({ "text/plain": "words" }));
+		expect(textIn(textbox)).toBe("**typed** words");
+		expect(textbox.querySelector(".qm-strong")).not.toBeNull();
+	});
+
+	it("copy a visual's pill as its block and what keeps it, and with HTML with the other key", async () => {
 		renderComposer();
 		const textbox = await findTextbox();
 		const pasted = dataOf();
@@ -434,12 +477,12 @@ describe("the usual keys in the composer on raw text", () => {
 			editorOf(textbox).commands.selectAll();
 		});
 		const { data } = await usual("copy", textbox);
-		expect(data.types).toEqual(["text/plain"]);
+		expect(data.types).toEqual(["text/plain", DRAFT_CLIPBOARD_MIME, VISUAL_MIME]);
 
 		const whole = dataOf();
 		clipboard.webview = (edit) => void usual(edit, textbox, whole);
 		await press(textbox, "c");
-		await waitFor(() => expect(whole.types).toContain(DRAFT_CLIPBOARD_MIME));
+		await waitFor(() => expect(whole.types).toContain("text/html"));
 	});
 
 	it("still paste a screenshot, and files that carry their names as text", async () => {
@@ -587,7 +630,7 @@ describe("the usual copy over a reply", () => {
 		await waitFor(() => expect(data.types).toEqual(["text/plain", "text/html"]));
 	});
 
-	it("leaves a visual's own Copy whole", async () => {
+	it("leaves a visual's own Copy its types, with no HTML", async () => {
 		setUsualForms({ copy: "raw" });
 		const root = reply();
 		const data = dataOf();
@@ -599,6 +642,6 @@ describe("the usual copy over a reply", () => {
 		await copyVisual({ html: "<p>hi</p>", title: "Chart", from: null });
 		Reflect.deleteProperty(document, "execCommand");
 		expect(data.types).toContain(VISUAL_MIME);
-		expect(data.types).toContain("text/html");
+		expect(data.types).not.toContain("text/html");
 	});
 });

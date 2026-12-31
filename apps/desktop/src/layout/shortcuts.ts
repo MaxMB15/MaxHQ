@@ -26,6 +26,8 @@ import { type Chord, chordHint, keyLabel, pressMatches } from "@/keys/chord";
 import { onMac } from "@/native/platform";
 import { finderFor, inTerminal } from "@/agent-view/find/registry";
 import { focusActivePane } from "@/agent-view/pane-focus";
+import { showColumn } from "@/editor/column-store";
+import { editorCommandFor, inEditor } from "@/editor/keys";
 import { togglePalette } from "@/palette/store";
 import { commandForKey } from "@/project-commands/actions";
 import { toggleShortcutList } from "@/shortcut-list/store";
@@ -34,6 +36,7 @@ import { openChosenChanges } from "@/changes/open";
 import { focusFilter } from "@/sidebar/filter";
 import { toggleSidebar } from "@/sidebar/toggle";
 import { toggleDrawer } from "@/terminal/actions";
+import { goToFileHere } from "@/viewer/go-to-file-store";
 
 import {
 	closePane,
@@ -102,6 +105,20 @@ export const DEFAULT_SHORTCUTS = {
 	smaller: { label: "-", code: "Minus", types: "-" },
 	actualSize: { label: "0", code: "Digit0" },
 	recent: { label: "Tab", code: "Tab", control: true },
+	goToFile: { label: "P", code: "KeyP" },
+	searchFiles: { label: "F", code: "KeyF", shift: true },
+	// Heard only in a file you have open and in the column beside it, where
+	// they come before the ones above, see editor/keys.ts.
+	editorSave: { label: "S", code: "KeyS" },
+	editorSaveAll: { label: "S", code: "KeyS", alt: true },
+	editorClose: { label: "W", code: "KeyW" },
+	editorColumn: { label: "B", code: "KeyB" },
+	editorExplorer: { label: "E", code: "KeyE", shift: true },
+	editorChanges: { label: "G", code: "KeyG", control: true, shift: true },
+	editorSplit: { label: "\\", code: "Backslash" },
+	editorAsk: { label: "I", code: "KeyI" },
+	editorBack: { label: "-", code: "Minus", control: true },
+	editorForward: { label: "-", code: "Minus", control: true, shift: true },
 } as const satisfies Record<string, Shortcut>;
 
 /** A shortcut's name. */
@@ -251,6 +268,10 @@ const commandFor = (services: Services, e: Press): (() => boolean) | null => {
 		return false;
 	};
 	const held = keepsControl(document.activeElement);
+	if (inEditor(document.activeElement)) {
+		const command = editorCommandFor(services, e);
+		if (command) return once(stay(command));
+	}
 	if (matches(e, held ? terminalPalette() : SHORTCUTS.palette)) {
 		return once(stay(() => togglePalette(services)));
 	}
@@ -281,6 +302,8 @@ const commandFor = (services: Services, e: Press): (() => boolean) | null => {
 		const open = finderFor(document.activeElement, api.activeGroup?.element ?? null);
 		return open ? once(stay(open)) : null;
 	}
+	if (matches(e, SHORTCUTS.goToFile)) return once(stay(() => goToFileHere(services)));
+	if (matches(e, SHORTCUTS.searchFiles)) return once(stay(() => showColumn(services, "search")));
 	if (matches(e, SHORTCUTS.changes)) return once(() => openChosenChanges(services));
 	// The drawer opens and its tab takes the keys, or it hides and the composer does.
 	if (matches(e, SHORTCUTS.terminal)) return once(() => toggleDrawer(services));

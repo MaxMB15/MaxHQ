@@ -40,6 +40,8 @@ export type Question = {
 	readonly detail: string;
 	/** The button that does it, such as "Delete". */
 	readonly action: string;
+	/** Whether the button that does it throws nothing away, such as "Save". */
+	readonly safe?: boolean;
 	/** A second answer in Cancel's place, such as "Ask first instead". */
 	readonly other?: string;
 	/** Another button that does it differently, beside Cancel, such as "Stop now". */
@@ -50,7 +52,7 @@ export type Question = {
 	readonly lines?: {
 		readonly label: string;
 		readonly items: readonly string[];
-		readonly note: string;
+		readonly note?: string;
 	};
 	/** A box to tick, off until you do, and what ticking it means. */
 	readonly box?: { readonly label: string; readonly detail: string };
@@ -179,9 +181,11 @@ export const ConfirmHost = () => {
 								items={request.lines.items}
 								className="max-h-[30vh] overflow-y-auto"
 							/>
-							<p className="text-[11.5px] wrap-anywhere text-muted-foreground">
-								{request.lines.note}
-							</p>
+							{request.lines.note === undefined ? null : (
+								<p className="text-[11.5px] wrap-anywhere text-muted-foreground">
+									{request.lines.note}
+								</p>
+							)}
 						</div>
 					)}
 					{request.box === undefined ? null : (
@@ -215,7 +219,10 @@ export const ConfirmHost = () => {
 								{request.alternative}
 							</Button>
 						)}
-						<Button tone="danger" onClick={() => answer(services, "action")}>
+						<Button
+							tone={request.safe ? "primary" : "danger"}
+							onClick={() => answer(services, "action")}
+						>
 							{request.action}
 						</Button>
 					</DialogFooter>

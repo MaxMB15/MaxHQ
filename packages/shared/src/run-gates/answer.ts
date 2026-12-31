@@ -52,12 +52,21 @@ export type RunGateCalls = {
 		answer: GateAnswer,
 		comment: string
 	) => Promise<Result<ActionOutcome>>;
+	/**
+	 * Dismisses a gate from the bell, the badges and the notifications on
+	 * every device, or puts it back. The run still waits.
+	 */
+	readonly dismissRunGate: (
+		gate: RunGateId,
+		dismissed: boolean
+	) => Promise<Result<ActionOutcome>>;
 };
 
 /** The run gate calls, each one request over `ask`. */
 export const runGateCalls = (ask: Ask): RunGateCalls => ({
 	answerRunGate: (gate, answer, comment) =>
 		ask({ kind: "answer_run_gate", gate, answer, comment }),
+	dismissRunGate: (gate, dismissed) => ask({ kind: "dismiss_run_gate", gate, dismissed }),
 });
 
 /** The most characters a comment takes, as maxd keeps it. */
@@ -524,7 +533,7 @@ export type RejectOutcome =
  */
 export const rejectFromButton = async (
 	target: PushTarget,
-	calls: RunGateCalls,
+	calls: Pick<RunGateCalls, "answerRunGate">,
 	patience?: number,
 	wait?: (ms: number) => Promise<void>
 ): Promise<RejectOutcome> => {

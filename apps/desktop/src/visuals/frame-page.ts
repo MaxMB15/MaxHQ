@@ -17,6 +17,8 @@ import {
 	visualDocument,
 } from "@maxhq/shared/visuals/frame";
 
+import { followCopyForm } from "@/raw-clipboard/frames";
+
 const tell = (report: FrameReport) => window.parent.postMessage(report, "*");
 
 const LINKS = new Set(["http:", "https:", "mailto:"]);
@@ -42,6 +44,7 @@ const messageOf = (reason: unknown): string =>
 	reason instanceof Error ? reason.message : String(reason);
 
 const listen = () => {
+	followCopyForm();
 	// A script's error comes as an ErrorEvent. A file that didn't load fires
 	// a plain error at its element, which only capturing sees.
 	window.addEventListener(
@@ -124,5 +127,6 @@ const onShow = (event: MessageEvent) => {
 };
 
 // Writing the page takes this listener away too, so a frame shows one page.
+followCopyForm();
 window.addEventListener("message", onShow);
 tell({ type: "maxhq-visual:ready" });

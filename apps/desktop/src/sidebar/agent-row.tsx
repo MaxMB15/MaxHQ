@@ -36,7 +36,7 @@ import { shallow, useShallow } from "zustand/shallow";
 
 import { useClock, useViewAt } from "@/app/kept";
 import { openAgent } from "@/app/open-agent";
-import { isPutOff, openActions, toDoText, waitsOnAction } from "@maxhq/shared/actions/actions";
+import { toDoText, waitsOnAction } from "@maxhq/shared/actions/actions";
 import { renamesOf, useShownTitle } from "@/app/rename";
 import { useServices, useUi } from "@/app/services";
 import { useQuoteDrop } from "@/composer/quote-drop";
@@ -61,6 +61,8 @@ import { type ConnectionLook, agentConnectionLook } from "@maxhq/shared/status/c
 import { showFailure } from "@maxhq/shared/ui/inbox-notice";
 import { renameAgent } from "@maxhq/shared/ui/rename-agent";
 import { foldKey, shownRows } from "@maxhq/shared/ui/rows";
+import { DISMISS_WORDS } from "@maxhq/shared/notices/dismiss";
+import { toDoOf, waitsQuietly } from "@maxhq/shared/view/badge";
 import { inboxOf, isSnoozed } from "@maxhq/shared/view/inbox";
 import { sameAgentPastPace, type ViewState } from "@maxhq/shared/view/replica";
 import { slideLead, type UiState } from "@maxhq/shared/ui/store";
@@ -214,6 +216,8 @@ type RowFacts = {
 	readonly connection: ConnectionLook;
 	/** How many actions it asked of you that you haven't put off. */
 	readonly toDo: number;
+	/** Whether you dismissed what it waits on. */
+	readonly quiet: boolean;
 };
 
 const rowFacts = (view: ViewState, agent: Agent, now: Timestamp): RowFacts => ({
@@ -221,7 +225,8 @@ const rowFacts = (view: ViewState, agent: Agent, now: Timestamp): RowFacts => ({
 	woke: wokeAt(agent, now),
 	waiting: waitingFor(view, agent.id)?.name,
 	connection: agentConnectionLook(agent, agentLinkContext(view, agent)),
-	toDo: openActions(view, agent.id).filter((event) => !isPutOff(event, now)).length,
+	toDo: toDoOf(view, agent, now).length,
+	quiet: waitsQuietly(view, agent, now),
 });
 
 const sameFacts = (a: RowFacts, b: RowFacts): boolean =>
@@ -229,7 +234,8 @@ const sameFacts = (a: RowFacts, b: RowFacts): boolean =>
 	a.woke === b.woke &&
 	a.waiting === b.waiting &&
 	a.connection === b.connection &&
-	a.toDo === b.toDo;
+	a.toDo === b.toDo &&
+	a.quiet === b.quiet;
 
 /** The few words on a row's right, which change with the time. */
 type Words = {
@@ -237,6 +243,8 @@ type Words = {
 	readonly loading: LocalLoading | null;
 	/** Whether what it waits on is an action, which its To do chip says for it. */
 	readonly onAction: boolean;
+	/** Whether you dismissed what it waits on, so the row only says so quietly. */
+	readonly quiet: boolean;
 	readonly woke: boolean;
 	/** When a snoozed agent comes back, in words. */
 	readonly snoozed: string | null;
@@ -249,6 +257,7 @@ const wordsOf = (view: ViewState, agent: Agent, now: Timestamp): Words => {
 		meta: agentRowMeta(view, agent, now),
 		loading: localLoading(view, agent),
 		onAction: waitsOnAction(view, agent),
+		quiet: waitsQuietly(view, agent, now),
 		woke: wokeAt(agent, now),
 		snoozed: until !== null ? snoozeWakeLabel(until, now) : null,
 	};
@@ -258,6 +267,7 @@ const sameWords = (a: Words, b: Words): boolean =>
 	shallow(a.meta, b.meta) &&
 	shallow(a.loading, b.loading) &&
 	a.onAction === b.onAction &&
+	a.quiet === b.quiet &&
 	a.woke === b.woke &&
 	a.snoozed === b.snoozed;
 
@@ -268,7 +278,7 @@ const sameWords = (a: Words, b: Words): boolean =>
  */
 const RowWordsView = ({ agent }: { agent: Agent }) => {
 	const { t } = useI18n();
-	const { meta, loading, onAction, woke, snoozed } = useViewAt(
+	const { meta, loading, onAction, quiet, woke, snoozed } = useViewAt(
 		ROW_CLOCK_MS,
 		// The row's agent can be from before its last activity.
 		(view, now) => wordsOf(view, view.tables.agent.get(agent.id) ?? agent, now),
@@ -276,7 +286,15 @@ const RowWordsView = ({ agent }: { agent: Agent }) => {
 		[agent]
 	);
 	return meta.kind === "input" && !onAction ? (
-		<span className="inline-flex h-4 shrink-0 items-center rounded-[4px] bg-prompt-question/16 px-[5px] text-[10.5px] font-semibold text-prompt-question-text">
+		<span
+			title={quiet ? DISMISS_WORDS.quiet : undefined}
+			className={cn(
+				"inline-flex h-4 shrink-0 items-center rounded-[4px] px-[5px] text-[10.5px] font-semibold",
+				quiet
+					? "bg-secondary text-muted-foreground"
+					: "bg-prompt-question/16 text-prompt-question-text"
+			)}
+		>
 			{t("Input")}
 		</span>
 	) : meta.kind === "input" ? null : woke ? (
@@ -327,7 +345,7 @@ const RowView = ({
 	const clock = useClock(ROW_CLOCK_MS);
 	const selected = useUi((s) => lookingAt(s, agent));
 	const picked = useUi((s) => s.picked.has(agent.id));
-	const { look, woke, waiting, toDo } = useViewAt(
+	const { look, woke, waiting, toDo, quiet } = useViewAt(
 		ROW_CLOCK_MS,
 		(view, now) => rowFacts(view, agent, now),
 		sameFacts,
@@ -466,7 +484,15 @@ const RowView = ({
 				<QuietBell agent={agent} />
 				{toDo > 0 ? (
 					// Actions it asked of you, beside its spinner while it works on.
-					<span className="inline-flex h-4 shrink-0 items-center rounded-[4px] bg-prompt-action/16 px-[5px] text-[10.5px] font-semibold text-prompt-action-text">
+					<span
+						title={quiet ? DISMISS_WORDS.quiet : undefined}
+						className={cn(
+							"inline-flex h-4 shrink-0 items-center rounded-[4px] px-[5px] text-[10.5px] font-semibold",
+							quiet
+								? "bg-secondary text-muted-foreground"
+								: "bg-prompt-action/16 text-prompt-action-text"
+						)}
+					>
 						{toDoText(toDo)}
 					</span>
 				) : null}

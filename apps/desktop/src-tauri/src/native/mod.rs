@@ -42,6 +42,8 @@ mod hunspell;
 mod macos;
 #[cfg(target_os = "macos")]
 use macos as platform;
+#[cfg(target_os = "macos")]
+pub(crate) use macos::quit as macos_quit;
 
 #[cfg(any(target_os = "linux", windows))]
 mod portable;
@@ -429,6 +431,36 @@ pub async fn reveal_download(app: AppHandle, path: String) -> Result<(), NativeE
     blocking(move || platform::reveal(&inside(&downloads, Path::new(&path))?)).await?
 }
 
+/// Shows a file or folder of a checkout on this computer in Finder, or the
+/// system's file manager, selected. It only points at what's there and opens
+/// nothing. A path has to be on one of this computer's own disks, since
+/// even looking at a share on another machine signs in to it on Windows.
+#[tauri::command]
+#[specta::specta]
+pub async fn reveal_file(path: String) -> Result<(), NativeError> {
+    blocking(move || {
+        let path = Path::new(&path);
+        if !on_own_disk(path) {
+            return Err(NativeError::failed("that isn't a file on this computer"));
+        }
+        let path = path.canonicalize().map_err(NativeError::failed)?;
+        platform::reveal(&path)
+    })
+    .await?
+}
+
+/// Whether `path` starts at the root of a disk, and not at a share's.
+fn on_own_disk(path: &Path) -> bool {
+    use std::path::{Component, Prefix};
+    match path.components().next() {
+        Some(Component::RootDir) => !cfg!(windows),
+        Some(Component::Prefix(prefix)) => {
+            path.is_absolute() && matches!(prefix.kind(), Prefix::Disk(_))
+        }
+        _ => false,
+    }
+}
+
 /// `path` with its links resolved, if it exists and lies inside `folder`.
 fn inside(folder: &Path, path: &Path) -> Result<PathBuf, NativeError> {
     let outside = || NativeError::failed(format!("{} isn't a download", path.display()));
@@ -719,6 +751,16 @@ mod tests {
         }
         assert_eq!(*trashed.lock().unwrap(), [key]);
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn only_paths_on_this_computers_disks_are_shown() {
+        assert!(on_own_disk(&std::env::temp_dir()));
+        assert!(!on_own_disk(Path::new("src/app.ts")));
+        #[cfg(windows)]
+        for share in [r"\\elsewhere\share\app.ts", r"\app.ts", r"C:app.ts"] {
+            assert!(!on_own_disk(Path::new(share)), "{share}");
+        }
     }
 
     #[test]

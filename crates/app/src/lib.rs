@@ -16,6 +16,7 @@ pub mod agents;
 pub mod app_keys;
 #[cfg(feature = "desktop")]
 pub mod app_update;
+pub mod counting;
 pub mod devices;
 #[cfg(feature = "desktop")]
 pub mod editors;
@@ -27,6 +28,8 @@ pub mod heic;
 pub mod hidden;
 pub mod host_fix;
 pub mod keys;
+#[cfg(feature = "desktop")]
+pub mod leaving;
 pub mod media;
 pub mod merge;
 #[cfg(feature = "desktop")]
@@ -70,6 +73,7 @@ use maxhq_client::Client;
 use maxhq_protocol::ids::{AgentId, TerminalId};
 use maxhq_protocol::workflow::RunKey;
 
+use crate::counting::Counter;
 use crate::devices::{Connector, Devices};
 #[cfg(feature = "desktop")]
 use crate::editors::{Installed, Places};
@@ -123,6 +127,7 @@ pub struct App<C: Connector = Client> {
     view: View,
     devices: Devices<C>,
     offered: Offered,
+    counter: Counter,
     shell: Box<dyn Shell>,
     #[cfg(feature = "desktop")]
     editors: Installed,
@@ -138,6 +143,7 @@ impl<C: Connector> App<C> {
             view,
             devices,
             offered: Offered::default(),
+            counter: Counter::default(),
             shell: Box::new(shell),
             #[cfg(feature = "desktop")]
             editors: Installed::new(Places::of_this_machine()),

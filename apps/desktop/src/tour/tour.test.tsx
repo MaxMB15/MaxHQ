@@ -345,7 +345,7 @@ describe("Show me how", () => {
 	it("answers an approval", async () => {
 		await begin("answer");
 		const list = await lit("Open the one that waits", "needs-you");
-		fireEvent.click(within(list).getByRole("button", { name: /Release checklist/ }));
+		fireEvent.click(within(list).getByRole("button", { name: /^Release checklist/ }));
 		const asks = await lit("Read it, then answer", "answer");
 		expect(asks).toHaveAttribute("data-waiting-card");
 	});

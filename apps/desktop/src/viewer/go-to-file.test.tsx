@@ -4,16 +4,27 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
+import { LAST_EDITOR_KEY } from "@/agent-view/editor-prefs";
 import { type Services, ServicesProvider, useServices } from "@/app/services";
 import { mockSource } from "@/data/mock-source";
 import { panesOf } from "@/layout/panes";
 import { NOW } from "@maxhq/shared/test/build";
 
+vi.mock("@/editor/monaco", () => ({
+	warmMonaco: () => {},
+	loadMonaco: () => new Promise(() => {}),
+}));
+
 import { GoToFileHost, readFileQuery } from "./go-to-file";
 import { goToFile } from "./go-to-file-store";
 
-beforeEach(() => void vi.useFakeTimers({ shouldAdvanceTime: true }));
+beforeEach(() => {
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	// Files open in the viewer while Open in is set to another editor.
+	localStorage.setItem(LAST_EDITOR_KEY, "cursor");
+});
 afterEach(() => {
+	localStorage.clear();
 	vi.useRealTimers();
 	vi.restoreAllMocks();
 });
@@ -89,4 +100,39 @@ it("says it's searching until the answer for the name you typed is there", async
 	expect(screen.getByRole("status")).toHaveTextContent("Searching…");
 	await act(async () => answer([]));
 	expect(screen.getByRole("status")).toHaveTextContent("No files match");
+});
+
+it("looks through the whole checkout for the editor, and opens the file there", async () => {
+	localStorage.setItem(LAST_EDITOR_KEY, "maxhq");
+	let services: Services | null = null;
+	const Take = () => {
+		services = useServices();
+		return null;
+	};
+	render(
+		<ServicesProvider source={mockSource({ now: () => NOW, tick: false })}>
+			<Take />
+			<GoToFileHost />
+		</ServicesProvider>
+	);
+	await act(() => vi.advanceTimersByTimeAsync(50));
+	const openEditor = vi
+		.spyOn(panesOf(services!), "openEditor")
+		.mockImplementation(() => undefined);
+	const agent = [...services!.view.getState().view.tables.agent.values()].find(
+		(one) => one.parent === null
+	)!.id;
+	act(() => goToFile(services!, agent));
+	const field = await screen.findByRole("combobox", { name: "Go to a file" });
+	fireEvent.change(field, { target: { value: "meter.rs:3" } });
+	await waitFor(() =>
+		expect(screen.getAllByRole("option").map((one) => one.title)).toEqual([
+			"src/usage/meter.rs",
+		])
+	);
+	fireEvent.keyDown(field, { key: "Enter" });
+	expect(openEditor).toHaveBeenCalledWith(
+		{ at: { kind: "agent", agent }, path: "src/usage/meter.rs", look: undefined },
+		{ split: false }
+	);
 });

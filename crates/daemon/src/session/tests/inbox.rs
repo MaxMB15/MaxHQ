@@ -38,7 +38,7 @@ fn needs_input() -> Activity {
 
 impl Harness {
     /// Asks for `change` to the agent's inbox and waits for the answer.
-    async fn file(&mut self, agent: AgentId, change: InboxChange) -> ActionOutcome {
+    pub(super) async fn file(&mut self, agent: AgentId, change: InboxChange) -> ActionOutcome {
         self.act(|key| ClientMessage::SetInbox { key, agent, change })
             .await
     }
@@ -228,6 +228,12 @@ async fn an_agent_that_needs_you_or_failed_clears_from_the_bell_and_stays_as_it_
     assert_eq!(h.kept_inbox(agent), Some(cleared.clone()));
     // Its prompt still waits on you in the agent.
     assert_eq!(h.agent(agent).activity, asking);
+
+    // Its Undo puts it back, on every screen.
+    let back = InboxChange::PutBack { cleared: None };
+    assert_eq!(h.file(agent, back).await, ActionOutcome::Done);
+    assert_eq!(h.inbox(agent), model::Inbox::default());
+    assert_eq!(h.file(agent, clear(h.epoch)).await, ActionOutcome::Done);
 
     // A clear from a clock ahead of this one stops at now.
     let ahead = clear(after(h.epoch, HOUR));

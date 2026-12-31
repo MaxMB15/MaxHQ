@@ -16844,6 +16844,30 @@
           ]
         },
         {
+          "description": "Takes back a clear, so what it cleared since `cleared` counts again.\nA `maxd` before [`crate::message::PUT_BACK_SINCE`] refuses it.",
+          "type": "object",
+          "properties": {
+            "change": {
+              "type": "string",
+              "const": "put_back"
+            },
+            "cleared": {
+              "description": "[`Inbox::cleared`] as it was before that clear.",
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Timestamp"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "change"
+          ]
+        },
+        {
           "description": "Sets [`Inbox::memory_limit`]. A `maxd` before\n[`crate::message::AGENT_LIMITS_SINCE`] refuses it, as it does the\ntwo below.",
           "type": "object",
           "properties": {
@@ -26971,6 +26995,10 @@
         "device": {
           "description": "The device that watches, which publishes it.",
           "$ref": "#/$defs/DeviceId"
+        },
+        "dismissed": {
+          "description": "You dismissed it from the bell, the badges and the notifications,\non any device, with [`crate::ClientMessage::DismissRunGate`]. It\nstill waits. Since [`crate::message::PUT_BACK_SINCE`]; left out,\nfalse.",
+          "type": "boolean"
         },
         "environment": {
           "description": "The environment it waits on, such as `macos-signing`, or a manual\njob's name.",

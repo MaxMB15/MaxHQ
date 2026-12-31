@@ -21,6 +21,7 @@ import {
 	DialogFooter,
 	DialogHeader,
 } from "@/components/ui/dialog";
+import { mayLeave } from "@/editor/closing";
 import { cn } from "@/lib/utils";
 import { Row, Section, StatusNote } from "@/settings/controls";
 import type { Note } from "@/settings/result";
@@ -132,7 +133,8 @@ const done = (): Note => ({
 /** Uninstalls this Mac's maxd, once the dialog says what that means. */
 const UninstallMaxd = () => {
 	const { t } = useI18n();
-	const { source } = useServices();
+	const services = useServices();
+	const { source } = services;
 	const [open, setOpen] = useState(false);
 	const [wipe, setWipe] = useState(false);
 	const { busy, note, setNote, run } = useAction();
@@ -148,6 +150,8 @@ const UninstallMaxd = () => {
 	};
 	const uninstall = async () => {
 		const deleting = wipe;
+		// MaxHQ quits after it, and then it's too late to save.
+		if (deleting && !(await mayLeave(services))) return;
 		const gone = await run(t("Uninstalling"), () => source.uninstallLocalMaxd(deleting), {
 			failed: t("Couldn't uninstall maxd. Try again."),
 		});

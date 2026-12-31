@@ -143,6 +143,14 @@ impl Install {
         }
     }
 
+    /// The `.app` folder this app runs from on a Mac. None for a build from
+    /// the source tree, and off macOS.
+    pub fn mac_bundle(&self) -> Option<&Path> {
+        matches!(self.kind, InstallKind::Mac)
+            .then(|| app_of(&self.exe))
+            .flatten()
+    }
+
     /// The `maxd` in this app's bundle on a Mac, beside its program. None
     /// for a build from the source tree, whose `maxd` no release signed,
     /// and off macOS, where the app carries every `maxd` as a resource.

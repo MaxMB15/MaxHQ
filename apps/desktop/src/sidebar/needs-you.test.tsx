@@ -1,15 +1,15 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Max Boksem
 
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
-import { afterEach, beforeAll, describe, expect, it } from "vitest";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { ServicesProvider } from "@/app/services";
-import { AGENT, fakeSource, heldAgent, installBrowserFakes } from "@/composer/testing";
-import type { AttentionEvent } from "@maxhq/shared/bindings";
+import { AGENT, DEVICE, fakeSource, heldAgent, installBrowserFakes } from "@/composer/testing";
+import { type AttentionEvent, PUT_BACK_SINCE } from "@maxhq/shared/bindings";
 import { FixedNow } from "@maxhq/shared/lib/clock";
 import { formatClock } from "@maxhq/shared/status/format";
-import { agent, attention, entities, MIN, NOW } from "@maxhq/shared/test/build";
+import { agent, attention, entities, link, MIN, NOW, workspace } from "@maxhq/shared/test/build";
 
 import { NeedsYou } from "./projects";
 
@@ -51,7 +51,9 @@ const action = (
 const show = () => {
 	const { source } = fakeSource({
 		agent: heldAgent({ activity: { state: "needs_input", attention: "x1" } }),
+		links: [link({ id: "mac", device: DEVICE, protocol: PUT_BACK_SINCE })],
 		more: entities({
+			workspaces: [workspace({ id: "w1", device: DEVICE })],
 			agents: [
 				agent({
 					id: "asks",
@@ -70,6 +72,7 @@ const show = () => {
 			],
 		}),
 	});
+	const setInbox = vi.spyOn(source, "setInbox");
 	render(
 		<ServicesProvider source={source}>
 			<FixedNow value={NOW}>
@@ -77,11 +80,13 @@ const show = () => {
 			</FixedNow>
 		</ServicesProvider>
 	);
+	return { setInbox };
 };
 
 const rows = (box: HTMLElement) =>
 	within(box)
 		.getAllByRole("button")
+		.filter((button) => !button.getAttribute("aria-label")?.startsWith("Dismiss"))
 		.map((button) => button.textContent);
 
 describe("Needs you", () => {
@@ -104,8 +109,33 @@ describe("Needs you", () => {
 		// It gives way to an open run card, down to a row and a half.
 		expect(box).toHaveClass("shrink-99", "min-h-[70px]");
 		const rowsIn = box.querySelector<HTMLElement>("[data-slot=scroll-area-viewport]")!;
-		expect(within(rowsIn).getAllByRole("button")).toHaveLength(rows(box).length);
+		expect(rows(rowsIn)).toEqual(rows(box));
 		expect(rowsIn).not.toContainElement(within(box).getByText("Needs you"));
+	});
+
+	it("dismisses a row from its button or with Delete, up to its newest action", async () => {
+		const { setInbox } = show();
+		const box = await screen.findByRole("region", { name: "3 agents need you" });
+		const dismiss = await within(box).findByRole("button", { name: "Dismiss Fix login" });
+		expect(dismiss).toHaveAttribute("title", "Dismiss. It still waits on you");
+		await act(async () => {
+			fireEvent.click(dismiss);
+		});
+		expect(setInbox).toHaveBeenLastCalledWith([AGENT], {
+			change: "clear",
+			through: NOW - 10 * MIN,
+		});
+		const question = within(box).getByRole("button", { name: /^Fix flaky test/ });
+		await act(async () => {
+			fireEvent.keyDown(question, { key: "Delete" });
+		});
+		expect(setInbox).toHaveBeenLastCalledWith(["asks"], {
+			change: "clear",
+			through: NOW - MIN,
+		});
+		// One you put off has none.
+		fireEvent.click(within(box).getByRole("button", { name: /^Later/ }));
+		expect(within(box).queryByRole("button", { name: /^Dismiss Printer/ })).toBeNull();
 	});
 
 	it("names the actions on hover, and pulses a new required one", async () => {

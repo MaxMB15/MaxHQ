@@ -35,6 +35,7 @@ import { watchReviews } from "@/changes/state";
 import { useComposerNative } from "@/composer/native";
 import { watchDocumentTyping, watchTypingPrefs } from "@/composer/typing-prefs";
 import { watchDrafts } from "@/composer/saved-drafts";
+import { watchEditor } from "@/editor/watch";
 import { watchDispatcherPrefs } from "@/header/dispatcher-prefs";
 import { watchShown } from "@/layout/shown";
 import { watchDockBadge } from "@/native/dock-badge";
@@ -63,6 +64,7 @@ import {
 	type ViewStoreState,
 } from "@maxhq/shared/view/store";
 import { type EntityKind, samePastPace, type ViewState } from "@maxhq/shared/view/replica";
+import { watchWindowCounting } from "@/counting/watch";
 import { goToWaiting, openAgent } from "./open-agent";
 
 /** What every component reaches through `useServices`. */
@@ -153,6 +155,8 @@ export const ServicesProvider = ({
 
 	useEffect(() => watchEditorPrefs(services), [services]);
 
+	useEffect(() => watchEditor(services), [services]);
+
 	useEffect(() => watchTypingPrefs(services), [services]);
 
 	useEffect(() => portPrompts.watch(services), [services]);
@@ -164,6 +168,8 @@ export const ServicesProvider = ({
 	useEffect(() => floatingCards.watch(services), [services]);
 
 	useEffect(() => watchLinger(), []);
+
+	useEffect(() => watchWindowCounting(services), [services]);
 
 	const nativeSpelling = useComposerNative().hasNativeSpelling();
 	useEffect(() => watchDocumentTyping(services, nativeSpelling), [services, nativeSpelling]);

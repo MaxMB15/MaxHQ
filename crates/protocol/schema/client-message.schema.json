@@ -4449,6 +4449,34 @@
       ]
     },
     {
+      "description": "Dismisses a run that waits on your review from the bell, the badges\nand the notifications on every device, or puts it back. The run still\nwaits, and `maxd` keeps it dismissed until it moves on, as\n[`crate::run_gates::RunGate::dismissed`]. Only the device that\npublished the gate takes it, from the app or a paired phone. Since\n[`PUT_BACK_SINCE`].",
+      "type": "object",
+      "properties": {
+        "dismissed": {
+          "description": "True to dismiss it, false to put it back.",
+          "type": "boolean"
+        },
+        "gate": {
+          "description": "The gate.",
+          "$ref": "#/$defs/RunGateId"
+        },
+        "key": {
+          "description": "Makes a resend after a dropped connection safe.",
+          "$ref": "#/$defs/IdempotencyKey"
+        },
+        "type": {
+          "type": "string",
+          "const": "dismiss_run_gate"
+        }
+      },
+      "required": [
+        "type",
+        "key",
+        "gate",
+        "dismissed"
+      ]
+    },
+    {
       "description": "Tells the device a repository's PRs changed, such as after a merge\nfrom the app, so it reads them again now.",
       "type": "object",
       "properties": {
@@ -17600,6 +17628,30 @@
           "required": [
             "change",
             "through"
+          ]
+        },
+        {
+          "description": "Takes back a clear, so what it cleared since `cleared` counts again.\nA `maxd` before [`crate::message::PUT_BACK_SINCE`] refuses it.",
+          "type": "object",
+          "properties": {
+            "change": {
+              "type": "string",
+              "const": "put_back"
+            },
+            "cleared": {
+              "description": "[`Inbox::cleared`] as it was before that clear.",
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Timestamp"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "change"
           ]
         },
         {

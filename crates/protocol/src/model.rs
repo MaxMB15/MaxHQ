@@ -1347,6 +1347,12 @@ pub enum InboxChange {
         /// When what it wants began, as [`Inbox::cleared`] keeps it.
         through: Timestamp,
     },
+    /// Takes back a clear, so what it cleared since `cleared` counts again.
+    /// A `maxd` before [`crate::message::PUT_BACK_SINCE`] refuses it.
+    PutBack {
+        /// [`Inbox::cleared`] as it was before that clear.
+        cleared: Option<Timestamp>,
+    },
     /// Sets [`Inbox::memory_limit`]. A `maxd` before
     /// [`crate::message::AGENT_LIMITS_SINCE`] refuses it, as it does the
     /// two below.

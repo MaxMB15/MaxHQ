@@ -180,7 +180,7 @@ const useSources = (
 		[workspace, onAskEditor]
 	);
 	const fail = useCallback((text: string) => showFailure(noticesOf(services), text), [services]);
-	const editor = useEditorOpening(workspace, ask, fail);
+	const editor = useEditorOpening(workspace, agent?.id, ask, fail);
 	const plan = useUpdatePlan(view);
 	const updating = useStore(
 		updateRunOf(services),

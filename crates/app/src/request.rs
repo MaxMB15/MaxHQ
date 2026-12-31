@@ -74,6 +74,7 @@ use thiserror::Error;
 use crate::agents::AgentDefaults;
 #[cfg(feature = "desktop")]
 use crate::app_keys::AppKeyState;
+use crate::counting::Counting;
 use crate::devices::{Connector, OnProgress, PeerLink};
 #[cfg(feature = "desktop")]
 use crate::devices::{PhoneDevice, PhonePairing};
@@ -115,6 +116,15 @@ pub enum Request {
     /// Codex resets expire unless it did lately. A device from before
     /// [`maxhq_protocol::message::RESET_EXPIRY_SINCE`] is skipped.
     UsageOpened,
+    /// Whether the app may count this device's use, and the last message
+    /// that left it.
+    Counting,
+    /// Saves your answer to whether the app may. A no stops a message on
+    /// its way, and a yes sends nothing by itself.
+    AllowCounting { allowed: bool },
+    /// Counts today, if you allowed it and it hasn't been. The app sends it
+    /// as it comes to the front, and gets where counting stands after.
+    CountToday,
     /// Spends one of a Codex account's banked rate-limit resets, which
     /// can't be undone, through the `maxd` of the device the login is on.
     /// Only the desktop app sends it, after you confirm it there, and a
@@ -723,6 +733,10 @@ pub enum Request {
         #[serde(default)]
         comment: String,
     },
+    /// Dismisses a run that waits on your review from the bell, the badges
+    /// and the notifications on every device, or puts it back. The run
+    /// still waits.
+    DismissRunGate { gate: RunGateId, dismissed: bool },
     /// Has the device named read a repository's linked PRs again now.
     PullsDue {
         device: DeviceId,
@@ -1385,6 +1399,9 @@ pub enum Response {
     SetShown,
     RefreshUsage,
     UsageOpened,
+    Counting(Counting),
+    AllowCounting(Counting),
+    CountToday(Counting),
     #[cfg(feature = "desktop")]
     UseResetCredit(ActionOutcome),
     RefreshLinks,
@@ -1511,6 +1528,7 @@ pub enum Response {
     PullAction(ActionOutcome),
     OpenPull(Option<OpenedPull>),
     AnswerRunGate(ActionOutcome),
+    DismissRunGate(ActionOutcome),
     PullsDue(ActionOutcome),
     LinkPull(ActionOutcome),
     UnlinkPull(ActionOutcome),
@@ -1664,6 +1682,9 @@ impl Request {
             Self::SetShown { .. } => "set_shown",
             Self::RefreshUsage { .. } => "refresh_usage",
             Self::UsageOpened => "usage_opened",
+            Self::Counting => "counting",
+            Self::AllowCounting { .. } => "allow_counting",
+            Self::CountToday => "count_today",
             #[cfg(feature = "desktop")]
             Self::UseResetCredit { .. } => "use_reset_credit",
             Self::RefreshLinks { .. } => "refresh_links",
@@ -1786,6 +1807,7 @@ impl Request {
             Self::PullAction { .. } => "pull_action",
             Self::OpenPull { .. } => "open_pull",
             Self::AnswerRunGate { .. } => "answer_run_gate",
+            Self::DismissRunGate { .. } => "dismiss_run_gate",
             Self::PullsDue { .. } => "pulls_due",
             Self::LinkPull { .. } => "link_pull",
             Self::UnlinkPull { .. } => "unlink_pull",
@@ -1939,6 +1961,9 @@ impl Response {
             Self::SetShown => "set_shown",
             Self::RefreshUsage => "refresh_usage",
             Self::UsageOpened => "usage_opened",
+            Self::Counting(_) => "counting",
+            Self::AllowCounting(_) => "allow_counting",
+            Self::CountToday(_) => "count_today",
             #[cfg(feature = "desktop")]
             Self::UseResetCredit(_) => "use_reset_credit",
             Self::RefreshLinks => "refresh_links",
@@ -2061,6 +2086,7 @@ impl Response {
             Self::PullAction(_) => "pull_action",
             Self::OpenPull(_) => "open_pull",
             Self::AnswerRunGate(_) => "answer_run_gate",
+            Self::DismissRunGate(_) => "dismiss_run_gate",
             Self::PullsDue(_) => "pulls_due",
             Self::LinkPull(_) => "link_pull",
             Self::UnlinkPull(_) => "unlink_pull",
@@ -2218,6 +2244,12 @@ impl<C: Connector> App<C> {
         Ok(response)
     }
 
+    /// Where counting this device's use stands.
+    fn counting(&self) -> Result<Counting, CommandError> {
+        let registry = self.devices.registry();
+        Ok(self.counter.state(&registry, Timestamp::now())?)
+    }
+
     async fn answer(&self, caller: &Caller, request: Request) -> Result<Response, CommandError> {
         let devices = &self.devices;
         // A request sends at most one action, and each action needs a
@@ -2247,6 +2279,17 @@ impl<C: Connector> App<C> {
             Request::UsageOpened => {
                 devices.usage_opened().await;
                 Response::UsageOpened
+            }
+            Request::Counting => Response::Counting(self.counting()?),
+            Request::AllowCounting { allowed } => {
+                self.counter.allow(&devices.registry(), allowed)?;
+                Response::AllowCounting(self.counting()?)
+            }
+            Request::CountToday => {
+                self.counter
+                    .count(|| devices.registry(), Timestamp::now())
+                    .await;
+                Response::CountToday(self.counting()?)
             }
             #[cfg(feature = "desktop")]
             Request::UseResetCredit { account } => {
@@ -3049,6 +3092,9 @@ impl<C: Connector> App<C> {
                 answer,
                 comment,
             } => Response::AnswerRunGate(self.answer_run_gate(gate, answer, comment).await?),
+            Request::DismissRunGate { gate, dismissed } => {
+                Response::DismissRunGate(self.dismiss_run_gate(gate, dismissed).await?)
+            }
             Request::PullsDue { device, repo, host } => Response::PullsDue(
                 self.act_on_pulls(device, |key| ClientMessage::PullsDue { key, repo, host })
                     .await?,
@@ -4704,6 +4750,9 @@ mod tests {
             json!({"kind": "set_shown", "shown": {"focused": a, "visible": [a]}}),
             json!({"kind": "refresh_usage", "account": null}),
             json!({"kind": "usage_opened"}),
+            json!({"kind": "counting"}),
+            json!({"kind": "allow_counting", "allowed": true}),
+            json!({"kind": "count_today"}),
             json!({"kind": "use_reset_credit", "account": personal}),
             json!({"kind": "refresh_links", "link": devbox}),
             json!({"kind": "add_device", "host": "dev@other"}),
@@ -6086,7 +6135,7 @@ mod tests {
                 }
             }
         }
-        assert_eq!(kinds.len() + mac_only.len(), 214);
+        assert_eq!(kinds.len() + mac_only.len(), 217);
         // The harness has no maxd to install or uninstall, no timeline open, no
         // listening port, no setup waiting on a host key, no GitHub
         // sign-in to merge with, no skill proposal, no link or card waiting

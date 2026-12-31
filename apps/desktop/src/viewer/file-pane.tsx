@@ -37,6 +37,7 @@ import { nameOf, parentOf } from "@maxhq/shared/folders/path";
 import type { AgentId } from "@maxhq/shared/bindings";
 import type { Theme } from "@maxhq/shared/theme/theme";
 import { createTimelineStore } from "@maxhq/shared/timeline/store";
+import { useFrameCopies } from "@/raw-clipboard/frame-copies";
 import { isRemoteDevice } from "@/ports";
 import { VisualFrame } from "@/visuals/visual-frame";
 
@@ -209,6 +210,7 @@ const FramedFile = ({
 	const { t } = useI18n();
 
 	const frame = useRef<HTMLIFrameElement>(null);
+	useFrameCopies(frame);
 	const [shown, setShown] = useState<Shown>({ state: "opening" });
 	const src = useMemo(() => viewerFrameUrl(), []);
 	useEffect(() => {
@@ -470,7 +472,12 @@ export const FilePaneFor = ({ agent, path }: { agent: AgentId; path: string }) =
 					/>
 				) : null}
 				{workspace ? (
-					<OpenInButton workspace={workspace} at={{ path }} onFail={setFailure} />
+					<OpenInButton
+						workspace={workspace}
+						agent={agent}
+						at={{ path }}
+						onFail={setFailure}
+					/>
 				) : null}
 			</header>
 			{failure ? (

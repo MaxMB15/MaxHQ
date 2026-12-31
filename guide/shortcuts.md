@@ -14,7 +14,7 @@ Every key MaxHQ listens for, by group, and how to see the list in the app. The k
 
 Press `⌘/`, Show keyboard shortcuts, to see the list over any view. Settings has the same list on its Keyboard shortcuts page.
 
-- The groups are General, Agents, Sidebar, Inbox, Panes, Changes, Find, Composer and Notes. Other holds a key that has no words yet.
+- The groups are General, Agents, Sidebar, Inbox, Panes, Editor, Changes, Find, Composer and Notes. Other holds a key that has no words yet.
 - A key marked Projects only works only in projects mode.
 - Off a Mac, `⌘` reads Ctrl, `⌥` reads Alt, `⇧` reads Shift, `⏎` reads Enter, and the arrows read Up and Down. So `⇧⌘D` is `Ctrl+Shift+D` there.
 - Show or hide the terminal panel holds Control everywhere: `` ⌃` ``. So does the key that goes through your agents, `⌃Tab`.
@@ -31,24 +31,24 @@ Press `⌘/`, Show keyboard shortcuts, to see the list over any view. Settings h
 - A key that MaxHQ or the system already uses says by name what for. The shortcut you gave it to takes it first.
 - The arrow beside a key you changed brings its own back, and Reset all brings back every one.
 - Your keys are kept on this computer. The menus, the tooltips and the command palette show them at once.
-- Enter, Esc, the arrows, the numbers and the keys the composer types with stay as they are. The raw text keys have their own card in Settings, Keyboard.
+- Enter, Esc, the arrows, the numbers and the keys the composer types with stay as they are. The other keys for copy, cut and paste have their own card in Settings, Keyboard.
 - A command you save for a project can have a key too, set in the project's settings. It works for the agent you're looking at, and any key of MaxHQ's own comes first. See [Projects and workspaces](projects.md).
 
 ## General
 
 <!-- id: shortcuts/general -->
-<!-- covers: settings/shortcuts shortcut/open-the-command-palette shortcut/show-keyboard-shortcuts shortcut/open-settings shortcut/copy-as-raw-text shortcut/cut-as-raw-text shortcut/paste-as-raw-text shortcut/make-the-interface-larger shortcut/make-the-interface-smaller shortcut/put-the-interface-back-to-its-usual-size shortcut/go-to-the-header-the-sidebar-or-the-main-area-or-back-with-shift -->
+<!-- covers: settings/shortcuts shortcut/open-the-command-palette shortcut/show-keyboard-shortcuts shortcut/open-settings shortcut/copy-with-formatting shortcut/cut-with-formatting shortcut/paste-with-formatting shortcut/make-the-interface-larger shortcut/make-the-interface-smaller shortcut/put-the-interface-back-to-its-usual-size shortcut/go-to-the-header-the-sidebar-or-the-main-area-or-back-with-shift -->
 
-General keys work in any view. The raw text keys hold Control on every system. The Keyboard card in Settings changes them, and can swap them with `⌘C`, `⌘X` and `⌘V`. See [Settings](settings.md).
+General keys work in any view. `⌘C`, `⌘X` and `⌘V` copy, cut and paste raw text. The keys that keep formatting hold Control on every system. The Keyboard card in Settings changes them, and can swap the two. See [Settings](settings.md).
 
 | What it does                                                       | Keys  |
 | ------------------------------------------------------------------ | ----- |
 | Open the command palette                                           | `⌘K`  |
 | Show keyboard shortcuts                                            | `⌘/`  |
 | Open settings                                                      | `⌘,`  |
-| Copy as raw text                                                   | `⌃⇧C` |
-| Cut as raw text                                                    | `⌃⇧X` |
-| Paste as raw text                                                  | `⌃⇧V` |
+| Copy with formatting                                               | `⌃⇧C` |
+| Cut with formatting                                                | `⌃⇧X` |
+| Paste with formatting                                              | `⌃⇧V` |
 | Make the interface larger                                          | `⌘+`  |
 | Make the interface smaller                                         | `⌘-`  |
 | Put the interface back to its usual size                           | `⌘0`  |
@@ -112,7 +112,7 @@ With an agent's conversation in focus, not its composer, `⌥↑` and `⌥↓` s
 ## Panes
 
 <!-- id: shortcuts/panes -->
-<!-- covers: settings/shortcuts shortcut/move-to-the-pane-on-that-side shortcut/next-tab shortcut/previous-tab shortcut/show-the-tab-at-that-place-9-for-the-last shortcut/split-right shortcut/split-down shortcut/maximize-or-restore-the-pane shortcut/close-the-tab shortcut/reopen-the-last-closed-tab shortcut/show-the-agent-s-changes shortcut/show-or-hide-the-terminal-panel shortcut/jump-to-the-previous-or-next-command-in-a-terminal -->
+<!-- covers: settings/shortcuts shortcut/move-to-the-pane-on-that-side shortcut/next-tab shortcut/previous-tab shortcut/show-the-tab-at-that-place-9-for-the-last shortcut/split-right shortcut/split-down shortcut/maximize-or-restore-the-pane shortcut/close-the-tab shortcut/reopen-the-last-closed-tab shortcut/show-the-agent-s-changes shortcut/go-to-a-file shortcut/search-in-files shortcut/show-or-hide-the-terminal-panel shortcut/jump-to-the-previous-or-next-command-in-a-terminal -->
 
 `⌘D` splits the pane right and `⇧⌘D` splits it down. These keys work only in projects mode, except Reopen the last closed tab, which works everywhere.
 
@@ -128,10 +128,42 @@ With an agent's conversation in focus, not its composer, `⌥↑` and `⌥↓` s
 | Close the tab                                       | `⇧⌘W`                   |
 | Reopen the last closed tab                          | `⇧⌘T`                   |
 | Show the agent's changes                            | `⇧⌘E`                   |
+| Go to a file                                        | `⌘P`                    |
+| Search in files                                     | `⇧⌘F`                   |
 | Show or hide the terminal panel                     | `` ⌃` ``                |
 | Jump to the previous or next command, in a terminal | `⌘↑` or `⌘↓`            |
 
 Off a Mac, jump between commands with `Ctrl+Shift+Up` or `Ctrl+Shift+Down`.
+
+## Editor
+
+<!-- id: shortcuts/editor -->
+<!-- covers: settings/shortcuts shortcut/save-the-file shortcut/save-every-file shortcut/close-the-file shortcut/show-or-hide-the-files-beside-the-panes shortcut/go-to-the-explorer shortcut/go-to-source-control shortcut/open-the-file-beside-itself shortcut/ask-an-agent-about-the-selected-lines shortcut/back-to-where-you-were shortcut/forward-again shortcut/select-the-next-one-like-it shortcut/select-every-one-like-it shortcut/comment-the-lines-out-or-in-again shortcut/replace-in-the-file shortcut/move-the-lines-up-or-down shortcut/add-a-cursor-above-or-below shortcut/go-to-a-line shortcut/have-tab-move-on-instead-of-indenting-or-indent-again -->
+
+These work while you're in a file you opened in MaxHQ, or in the column of files beside it. There they come before the app's own, so `⌘W` closes the file and `⌘D` selects the next match instead of splitting the pane. `⌘K`, `⌘J`, `⌘N` and the keys for tabs and panes stay the app's. See [Agents and the composer](agents-composer.md#edit-files-in-maxhq).
+
+| What it does                                           | Keys          |
+| ------------------------------------------------------ | ------------- |
+| Save the file                                          | `⌘S`          |
+| Save every file                                        | `⌥⌘S`         |
+| Close the file                                         | `⌘W`          |
+| Show or hide the files beside the panes                | `⌘B`          |
+| Go to the Explorer                                     | `⇧⌘E`         |
+| Go to Source control                                   | `⇧⌃G`         |
+| Open the file beside itself                            | `⌘\`           |
+| Ask an agent about the selected lines                  | `⌘I`          |
+| Back to where you were                                 | `⌃-`          |
+| Forward again                                          | `⇧⌃-`         |
+| Select the next one like it                            | `⌘D`          |
+| Select every one like it                               | `⇧⌘L`         |
+| Comment the lines out, or in again                     | `⌘/`          |
+| Replace in the file                                    | `⌥⌘F`         |
+| Move the lines up or down                              | `⌥↑` `⌥↓`     |
+| Add a cursor above or below                            | `⌥⌘↑` `⌥⌘↓`   |
+| Go to a line                                           | `⌃G`          |
+| Have Tab move on instead of indenting, or indent again | `⌃⇧M`         |
+
+`⌃Tab` goes through the files you were in last while you hold it, as it does through your agents elsewhere. In the Explorer, `⏎` renames, `⌘↓` opens, `Space` looks and `⌘⌫` deletes.
 
 ## Changes
 

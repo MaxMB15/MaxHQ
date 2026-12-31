@@ -21,6 +21,7 @@ import { Quietmark } from "@quietmark/tiptap";
 import { resolveMediaSource } from "@maxhq/shared/agent-view/media-source";
 import { type Visual, visualFence } from "@maxhq/shared/visuals/fence";
 
+import { drawnAround } from "./as-written";
 import { blockPreview, formulaPreview, removeBlockPreview } from "./previews";
 
 /** What a visual's card can do to its block. */
@@ -154,6 +155,12 @@ const letGo = (visuals: VisualHost | null) => (dom: HTMLElement) => {
 	else removeBlockPreview(dom);
 };
 
+const Look = Quietmark.extend({
+	addProseMirrorPlugins() {
+		return (this.parent?.() ?? []).map(drawnAround);
+	},
+});
+
 const formula = (source: string) => formulaPreview(source);
 
 /**
@@ -162,7 +169,7 @@ const formula = (source: string) => formulaPreview(source);
  */
 export const composerLook = () => {
 	const options: Options = { ...messageOptions(), bullets: true, maxBlock: MAX_BLOCK };
-	return Quietmark.configure({
+	return Look.configure({
 		options,
 		tab: false,
 		// A click puts the caret in a link, as it did before Quietmark 0.3
@@ -183,7 +190,7 @@ export const noteLook = (visuals: VisualHost) => {
 		blocks: [...preset.blocks, { fence: "html visual" }],
 		maxBlock: MAX_BLOCK,
 	};
-	return Quietmark.configure({
+	return Look.configure({
 		options,
 		tab: false,
 		// A plain click puts the caret in a link and Command-click, or

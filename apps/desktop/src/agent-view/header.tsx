@@ -497,6 +497,7 @@ export const AgentHeader = ({ agent }: { agent: Agent }) => {
 					{workspace && !folded.has("places") ? (
 						<OpenInButton
 							workspace={workspace.id}
+							agent={agent.id}
 							onFail={fail}
 							labelClassName={folded.has("openIn") ? "sr-only" : undefined}
 							terminal={terminals ? agent.id : undefined}

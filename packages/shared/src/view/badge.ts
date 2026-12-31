@@ -6,20 +6,21 @@
 // waits on its own work never counts, but one that works on while an action
 // it asked of you waits does, as Needs you shows it, until you put the
 // action off. An agent counts once, for the first reason that fits it,
-// while it's in the inbox: not settled, not snoozed, not cleared from the
-// bell since it began to count and not in a hidden project. Only lead
-// agents count, as only they alert, since a sub-agent's prompt shows on its
-// lead too. A prompt that is an error counts as a failure, as its
-// notification does. Each runaway process counts too, like its row in the
-// bell, until it ends or someone clears it on any device, and so does each
-// run that waits for your review, until it's reviewed, and each disk that's
-// nearly full, until there's room. What counts of an agent you turned down,
+// while it's in the inbox: not settled, not snoozed and not in a hidden
+// project. What you dismissed doesn't count, but what the agent asks next
+// does. Only lead agents count, as only they alert, since a sub-agent's
+// prompt shows on its lead too. A prompt that is an error counts as a
+// failure, as its notification does. Each runaway process counts too, like
+// its row in the bell, until it ends or someone clears it on any device, and
+// so does each run that waits for your review, until it's reviewed or
+// dismissed, and each disk that's nearly full, until there's room. What
+// counts of an agent you turned down,
 // that another agent started as quiet, or that runs outside your projects is
 // the device's to say, by the same rules its notifications follow.
 
 import type { StoreApi } from "zustand/vanilla";
 
-import { isPutOff, openActions } from "../actions/actions";
+import { isAction, isPutOff, openActions } from "../actions/actions";
 import { openRunaways } from "../agent-limits/usage";
 import { fullDisks } from "../notices/low-disk";
 import { openRunGates } from "../run-gates/gates";
@@ -27,7 +28,7 @@ import type { Agent, AttentionEvent, Timestamp } from "../bindings";
 import { t } from "../i18n";
 import { countsFor } from "../notices/quiet";
 
-import { inboxOf, isCleared, isSnoozed } from "./inbox";
+import { inboxOf, isDismissed, isSnoozed } from "./inbox";
 import { all, type ViewState } from "./replica";
 import { hiddenProjects } from "./select";
 import type { ViewStore } from "./store";
@@ -135,61 +136,80 @@ export const switchReason = (
 export const toDoOf = (view: ViewState, agent: Agent, now: Timestamp): AttentionEvent[] =>
 	openActions(view, agent.id).filter((event) => !isPutOff(event, now));
 
-/**
- * Whether an agent needs you now: it waits on your answer, or an action it
- * asked of you waits, though it may work on meanwhile. Every count of what
- * needs you reads this, so the badge, the bell and the phone agree.
- */
-export const needsYouNow = (view: ViewState, agent: Agent, now: Timestamp): boolean =>
-	agent.activity.state === "needs_input" || toDoOf(view, agent, now).length > 0;
-
-/**
- * Why the agent would count, before the settings and its inbox have a say.
- * An agent at work counts as waiting while an action it asked of you waits,
- * as an optional one's agent goes on meanwhile. An update counts only when
- * nothing else does, until you open the agent.
- */
-export const badgeReason = (
-	view: ViewState,
-	agent: Agent,
-	now: Timestamp = Date.now()
-): BadgeReason | null => {
-	const { activity } = agent;
-	switch (activity.state) {
-		case "needs_input":
-			return view.tables.attention.get(activity.attention)?.kind === "error"
-				? "failed"
-				: "waiting";
-		case "done_unread":
-			return "finished";
-		case "error":
-			return "failed";
-		default:
-			if (toDoOf(view, agent, now).length > 0) return "waiting";
-			return agent.update ? "update" : null;
-	}
+/** One thing an agent wants of you. */
+type Want = {
+	readonly reason: BadgeReason;
+	/**
+	 * When it began: its prompt's time, its oldest action's, its update's, or
+	 * its last activity. All are on its device's clock, which a clear
+	 * compares with.
+	 */
+	readonly since: Timestamp;
+	/** The prompt or the action it's about, when the view has one. */
+	readonly attention?: AttentionEvent | undefined;
+	/** Whether you dismissed it, so it no longer counts. */
+	readonly cleared: boolean;
 };
 
 /**
- * When the agent began to count: its prompt's time, its oldest action's
- * while it works on, its update's, or its last activity. All are on its
- * device's clock, which a clear compares with.
+ * All an agent wants of you now, what counts first at the front: the state
+ * it's in, then the actions it asked of you, though it may work on
+ * meanwhile, then an update you haven't opened. The settings have no say
+ * here, and `toDo` is what `toDoOf` gives.
  */
-const badgeSince = (
+const wantsOf = (view: ViewState, agent: Agent, toDo: readonly AttentionEvent[]): Want[] => {
+	const { activity, last_activity_at, update } = agent;
+	const want = (reason: BadgeReason, since: Timestamp, attention?: AttentionEvent): Want => ({
+		reason,
+		since,
+		attention,
+		cleared: isDismissed(view, agent, since),
+	});
+	const wants: Want[] = [];
+	if (activity.state === "needs_input") {
+		const asked = view.tables.attention.get(activity.attention);
+		const reason = asked?.kind === "error" ? "failed" : "waiting";
+		wants.push(want(reason, asked?.created_at ?? last_activity_at, asked));
+	}
+	if (activity.state === "done_unread") wants.push(want("finished", last_activity_at));
+	if (activity.state === "error") wants.push(want("failed", last_activity_at));
+	for (const event of toDo) wants.push(want("waiting", event.created_at, event));
+	if (update) wants.push(want("update", update.at));
+	return wants;
+};
+
+/**
+ * Whether an agent needs you now: it waits on your answer, or an action it
+ * asked of you waits, though it may work on meanwhile, and you haven't
+ * dismissed it. Every count of what needs you reads this, so the badge, the
+ * bell and the phone agree.
+ */
+export const needsYouNow = (view: ViewState, agent: Agent, now: Timestamp): boolean =>
+	wantsOf(view, agent, toDoOf(view, agent, now)).some(
+		({ cleared, reason, attention }) =>
+			!cleared && (reason === "waiting" || attention !== undefined)
+	);
+
+/** Whether an agent waits on you with nothing but what you dismissed. */
+export const waitsQuietly = (view: ViewState, agent: Agent, now: Timestamp): boolean =>
+	dismissibleOf(view, agent, now)?.cleared === true;
+
+/**
+ * What an agent waits on you with that a Dismiss takes out of the bell, or
+ * that one took out before, or null when it waits on nothing. `through` is
+ * what to clear, up to its newest action's time.
+ */
+export const dismissibleOf = (
 	view: ViewState,
 	agent: Agent,
-	reason: BadgeReason,
-	toDo: readonly AttentionEvent[]
-): Timestamp => {
-	const { activity } = agent;
-	if (reason === "update" && agent.update) return agent.update.at;
-	const asked =
-		activity.state === "needs_input"
-			? view.tables.attention.get(activity.attention)?.created_at
-			: reason === "waiting"
-				? toDo[0]?.created_at
-				: undefined;
-	return asked ?? agent.last_activity_at;
+	now: Timestamp
+): { readonly through: Timestamp; readonly cleared: boolean } | null => {
+	const open = toDoOf(view, agent, now);
+	const wants = wantsOf(view, agent, open).filter(
+		({ reason }) => reason === "waiting" || reason === "failed"
+	);
+	const item = itemOf(view, agent, wants, open);
+	return item && { through: item.through, cleared: item.cleared };
 };
 
 /** One agent that counts on the badge. */
@@ -202,8 +222,35 @@ export type BadgeItem = {
 	readonly since: Timestamp;
 	/** Whether you cleared it from the bell since, so it no longer counts. */
 	readonly cleared: boolean;
-	/** The actions it asked of you that you haven't put off, the oldest first. */
+	/** The newest of what it counts for began then, which a Dismiss clears up to. */
+	readonly through: Timestamp;
+	/** The prompt or the oldest action it counts for, when the view has it. */
+	readonly attention: AttentionEvent | undefined;
+	/**
+	 * The actions it asked of you that you haven't put off or dismissed, the
+	 * oldest first, or every one you haven't put off once it's cleared.
+	 */
 	readonly toDo: readonly AttentionEvent[];
+};
+
+/**
+ * What the agent counts for: the first of `wants` that you haven't
+ * dismissed, or else the first that you have. Null when it wants nothing.
+ * `open` is what `toDoOf` gives.
+ */
+const itemOf = (
+	view: ViewState,
+	agent: Agent,
+	wants: readonly Want[],
+	open: readonly AttentionEvent[]
+): BadgeItem | null => {
+	const counted = wants.find((want) => !want.cleared) ?? wants[0];
+	if (!counted) return null;
+	const fresh = open.filter((event) => !isDismissed(view, agent, event.created_at));
+	const toDo = fresh.length > 0 ? fresh : open;
+	const { reason, since, cleared, attention } = counted;
+	const through = isAction(attention) ? (toDo.at(-1)?.created_at ?? since) : since;
+	return { agent, reason, since, cleared, attention, toDo, through };
 };
 
 /**
@@ -235,12 +282,9 @@ export const wantingItems = (
 	const items: BadgeItem[] = [];
 	for (const agent of all(view, "agent")) {
 		if (!counting(agent)) continue;
-		const reason = badgeReason(view, agent, now);
-		if (reason === null || !counts.includes(reason) || !countsFor(agent, reason)) continue;
-		const toDo = toDoOf(view, agent, now);
-		const since = badgeSince(view, agent, reason, toDo);
-		const cleared = isCleared(inboxOf(agent), since);
-		items.push({ agent, reason, since, cleared, toDo });
+		const open = toDoOf(view, agent, now);
+		const item = itemOf(view, agent, wantsOf(view, agent, open), open);
+		if (item && counts.includes(item.reason) && countsFor(agent, item.reason)) items.push(item);
 	}
 	return items.sort((a, b) => b.since - a.since || a.agent.id.localeCompare(b.agent.id));
 };

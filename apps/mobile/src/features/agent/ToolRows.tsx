@@ -170,7 +170,6 @@ export const ToolRow = ({
 	open,
 	onToggle,
 	show,
-	below,
 	children,
 }: {
 	icon: Glyph;
@@ -191,8 +190,6 @@ export const ToolRow = ({
 	 * eye at the end of one with them.
 	 */
 	show?: ShowFile | null;
-	/** What shows under the row while it's closed, such as a running command's last lines. */
-	below?: ReactNode;
 	/** The details, shown while open. */
 	children?: ReactNode;
 }) => {
@@ -262,7 +259,7 @@ export const ToolRow = ({
 			) : (
 				<View style={styles.row}>{line}</View>
 			)}
-			{expandable && open ? children : below}
+			{expandable && open ? children : null}
 		</View>
 	);
 };
@@ -351,10 +348,28 @@ export const Output = ({
 const LIVE_LINES = 5;
 
 // What a running command printed last. It keeps one height from its first
-// line on, so the feed around it stays put, and a tap on the row shows all.
-const LiveOutput = memo(function LiveOutput({ text }: { text: string }) {
+// line on, so the feed around it stays put.
+const LiveOutput = memo(function LiveOutput({
+	text,
+	onShowAll,
+}: {
+	text: string;
+	/** Opens all of the output, or null when these lines are all of it. */
+	onShowAll: (() => void) | null;
+}) {
+	const { t } = useI18n();
 	return (
 		<View style={[styles.detail, styles.live]}>
+			{onShowAll ? (
+				<Pressable
+					accessibilityRole="button"
+					onPress={onShowAll}
+					style={({ pressed }) => [styles.earlier, pressed ? styles.pressed : null]}
+				>
+					<ChevronUp size={10} strokeWidth={2.4} color={color.mutedForeground} />
+					<Text style={styles.earlierText}>{t("Show all")}</Text>
+				</Pressable>
+			) : null}
 			<ScrollView
 				horizontal
 				showsHorizontalScrollIndicator={false}
@@ -370,7 +385,7 @@ const LiveOutput = memo(function LiveOutput({ text }: { text: string }) {
 export const CommandRow = ({ item }: { item: ItemOf<"command"> }) => {
 	const { t } = useI18n();
 
-	const { open, running, live, toggle } = useCommandOutput(item, LIVE_LINES);
+	const { open, running, live, more, toggle, showAll } = useCommandOutput(item, LIVE_LINES);
 	const took = tookOf(item);
 	const failed = item.exit_code !== null && item.exit_code !== 0;
 	const exit =
@@ -402,14 +417,17 @@ export const CommandRow = ({ item }: { item: ItemOf<"command"> }) => {
 			running={running}
 			open={open}
 			onToggle={toggle}
-			below={live !== null ? <LiveOutput text={live} /> : null}
 		>
-			<Output
-				id={item.id}
-				command={item.command}
-				text={item.output}
-				truncated={item.output_truncated}
-			/>
+			{live !== null ? (
+				<LiveOutput text={live} onShowAll={more ? showAll : null} />
+			) : (
+				<Output
+					id={item.id}
+					command={item.command}
+					text={item.output}
+					truncated={item.output_truncated}
+				/>
+			)}
 		</ToolRow>
 	);
 };
@@ -834,7 +852,8 @@ const styles = StyleSheet.create({
 		fontSize: size.tiny,
 	},
 	output: { paddingHorizontal: 10, paddingTop: 6, paddingBottom: 7 },
-	live: { height: 13 + LIVE_LINES * 19 + 2 * StyleSheet.hairlineWidth },
+	// The line that shows all of it has its place from the start.
+	live: { height: 24 + 13 + LIVE_LINES * 19 + 2 * StyleSheet.hairlineWidth },
 	kept: {
 		paddingHorizontal: 10,
 		paddingVertical: 4,

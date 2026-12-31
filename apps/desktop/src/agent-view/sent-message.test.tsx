@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { ServicesProvider } from "@/app/services";
 import { mockSource } from "@/data/mock-source";
+import { watchRawClipboard } from "@/raw-clipboard/actions";
 import type { AttachmentRef, InlineRef, TimelineItem } from "@maxhq/shared/bindings";
 import { FixedNow } from "@maxhq/shared/lib/clock";
 import {
@@ -332,6 +333,23 @@ describe("a message you sent", () => {
 				type: "text",
 				text: "Compare [Image 1: shot.png] with ",
 			});
+		});
+
+		it("carries its pills beside the plain text, and no HTML, as raw text", async () => {
+			const stop = watchRawClipboard();
+			try {
+				show(sent(`Compare ${M} now.`, [], [agent()]), { agent: "agent-hdr" });
+				await loaded();
+				const text = textOf();
+				const range = document.createRange();
+				range.selectNodeContents(text);
+				const copied = copyOf(text, range);
+				expect([...copied.keys()]).toEqual(["text/plain", DRAFT_CLIPBOARD_MIME]);
+				expect(copied.get("text/plain")).toBe("Compare [Agent: HDR tone mapping] now.");
+				expect(fragmentIn(copied)?.segments[1]).toEqual({ type: "pill", pill: agent() });
+			} finally {
+				stop();
+			}
 		});
 
 		it("keeps only the text a selection holds, and each pill it touches whole", async () => {

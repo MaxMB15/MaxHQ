@@ -114,6 +114,7 @@ export default defineConfig(
 			"packages/*/*.config.ts",
 			"site/*.config.ts",
 			"site/scripts/**/*.mjs",
+			"counter/*.mjs",
 			"scripts/**/*.mjs",
 			"*.mjs",
 		],

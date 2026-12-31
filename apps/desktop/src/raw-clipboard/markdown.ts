@@ -187,3 +187,13 @@ export const rawMarkdown = (root: Element, source: MarkdownSource, range: Range)
 		)
 		.join("\n\n");
 };
+
+/** The part of `range` in `element` as raw text, or null when it isn't Markdown kept here. */
+export const markdownIn = (element: Element, range: Range): string | null => {
+	const source = sources.get(element);
+	if (!source) return null;
+	const inside = range.cloneRange();
+	if (!element.contains(inside.startContainer)) inside.setStart(element, 0);
+	if (!element.contains(inside.endContainer)) inside.setEnd(element, element.childNodes.length);
+	return shows(inside) ? rawMarkdown(element, source, inside) : null;
+};

@@ -160,3 +160,7 @@ export const useThumbnail = (path: string | null, size: number): string | null =
 };
 
 export type { FileKind, PathInfo, SavedExport };
+
+/** Shows a file or folder of a checkout on this computer in Finder, or the system's file manager. */
+export const revealFile = (path: string): Promise<void> =>
+	inApp() ? unwrap(commands.revealFile(path)).then(() => undefined) : Promise.resolve();

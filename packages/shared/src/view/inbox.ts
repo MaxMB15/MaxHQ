@@ -8,6 +8,8 @@
 
 import type { Activity, Agent, Inbox, InboxChange, Settled, Timestamp } from "../bindings";
 
+import type { ViewState } from "./replica";
+
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** Where an agent sits before anything has moved it: in the active list. */
@@ -102,6 +104,14 @@ export const apply = (inbox: Inbox, change: InboxChange, now: Timestamp): Inbox 
 			return { ...inbox, notify: change.level };
 		case "clear":
 			return clear(inbox, Math.min(change.through, now));
+		case "put_back":
+			return {
+				...inbox,
+				cleared:
+					inbox.cleared == null || change.cleared === null
+						? null
+						: Math.min(inbox.cleared, change.cleared),
+			};
 		case "restore": {
 			// Which notifications you get isn't what an undo of a settle is about.
 			const { notify } = inbox;
@@ -123,6 +133,16 @@ const clear = (inbox: Inbox, through: Timestamp): Inbox => ({
 /** Whether you cleared what the agent wanted from `since` on, so it no longer counts. */
 export const isCleared = (inbox: Inbox, since: Timestamp): boolean =>
 	inbox.cleared != null && since <= inbox.cleared;
+
+/**
+ * Whether you dismissed what the agent wanted from `since` on, so only its
+ * own card and row still tell you of it. A sub-agent's counts for its lead,
+ * whose inbox it is.
+ */
+export const isDismissed = (view: ViewState, agent: Agent, since: Timestamp): boolean => {
+	const lead = agent.parent === null ? agent : view.tables.agent.get(agent.parent);
+	return isCleared(inboxOf(lead ?? agent), since);
+};
 
 /**
  * Whether an agent that turns to this activity wakes from its snooze

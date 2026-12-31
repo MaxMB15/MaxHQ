@@ -53,6 +53,9 @@ pub fn apply(inbox: &Inbox, change: &InboxChange, now: Timestamp) -> Inbox {
         InboxChange::AutoSettle { on } => next.auto_settle_off = !on,
         InboxChange::ContinueAtLimit { on } => next.continue_at_limit = Some(*on),
         InboxChange::Clear { through } => clear(&mut next, (*through).min(now)),
+        InboxChange::PutBack { cleared } => {
+            next.cleared = next.cleared.min(cleared.map(|cleared| cleared.min(now)));
+        }
         InboxChange::MemoryLimit { limit } => next.memory_limit = *limit,
         InboxChange::KeepLoaded { on } => next.keep_loaded = *on,
         InboxChange::FullSpeed { on } => next.full_speed = *on,
@@ -85,6 +88,12 @@ fn clear(inbox: &mut Inbox, through: Timestamp) {
             .cleared
             .map_or(through, |cleared| cleared.max(through)),
     );
+}
+
+/// Whether you cleared what the agent wanted from `since` on, so nothing
+/// but its own card tells you of it.
+pub fn is_cleared(inbox: &Inbox, since: Timestamp) -> bool {
+    inbox.cleared.is_some_and(|cleared| since <= cleared)
 }
 
 /// Settles an inbox, which unpins it and ends its snooze. An inbox that is
@@ -481,6 +490,20 @@ mod tests {
             },
             Inbox::default()
         );
+    }
+
+    #[test]
+    fn putting_back_takes_the_clear_back_and_never_clears_more() {
+        let cleared = Inbox {
+            cleared: Some(at(2)),
+            ..pinned("m")
+        };
+        let back = |to| apply(&cleared, &InboxChange::PutBack { cleared: to }, NOW);
+        assert_eq!(back(None), pinned("m"));
+        assert_eq!(back(Some(at(3))).cleared, Some(at(3)));
+        assert_eq!(back(Some(at(1))).cleared, Some(at(2)));
+        assert!(is_cleared(&cleared, at(2)) && !is_cleared(&cleared, at(1)));
+        assert!(!is_cleared(&back(None), at(2)));
     }
 
     #[test]

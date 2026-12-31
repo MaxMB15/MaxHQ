@@ -20,7 +20,7 @@ import {
 
 import { useServices, useServicesIfAny } from "@/app/services";
 import { ViewLinkAnchor } from "@/app/view-link";
-import { panesOf } from "@/layout/panes";
+import { openNamed } from "@/editor/open";
 import { useRowIfAny } from "@maxhq/shared/agent-view/context";
 import { headingSlug, linkTarget, pathFrom } from "@maxhq/shared/agent-view/link-target";
 import type { AgentId } from "@maxhq/shared/bindings";
@@ -141,7 +141,7 @@ export const FileAnchor = ({
 				event.preventDefault();
 				// Letting go at the end of a selection is a click too.
 				if (!(window.getSelection()?.isCollapsed ?? true)) return;
-				panesOf(services).openFile(agent, path, line === null ? {} : { line });
+				openNamed(services, agent, path, line === null ? {} : { line });
 			}}
 		>
 			{children}
