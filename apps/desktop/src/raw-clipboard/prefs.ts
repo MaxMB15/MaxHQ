@@ -50,6 +50,9 @@ export const useRawKeys = (): RawKeys => useStore(keptKeys.store);
 export const setRawKey = (edit: ClipboardEdit, chord: Chord): void =>
 	keptKeys.set({ [edit]: chord });
 
+/** The store of what the usual keys do. */
+export const usualFormsStore = (): StoreApi<UsualForms> => keptForms.store;
+
 /** What the usual keys do now. */
 export const usualForms = (): UsualForms => keptForms.store.getState();
 

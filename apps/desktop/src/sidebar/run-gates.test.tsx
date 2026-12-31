@@ -45,7 +45,7 @@ describe("the sidebar's runs that wait for your review", () => {
 	it("lists each run with how long it has waited, in both modes", async () => {
 		renderApp([gate()]);
 		const list = await screen.findByRole("region", { name: "1 run waiting for your review" });
-		const row = within(list).getByRole("button", { name: new RegExp(TITLE) });
+		const row = within(list).getByRole("button", { name: new RegExp(`^${TITLE}`) });
 		expect(row).toHaveTextContent("12m");
 		expect(row).toHaveAttribute("aria-expanded", "false");
 		cleanup();
@@ -58,7 +58,7 @@ describe("the sidebar's runs that wait for your review", () => {
 
 	it("opens a card with the run's facts and a link to review it on GitHub", async () => {
 		renderApp([gate()]);
-		const row = await screen.findByRole("button", { name: new RegExp(TITLE) });
+		const row = await screen.findByRole("button", { name: new RegExp(`^${TITLE}`) });
 		fireEvent.click(row);
 		expect(row).toHaveAttribute("aria-expanded", "true");
 		const card = screen.getByRole("region", { name: TITLE });
@@ -81,7 +81,7 @@ describe("the sidebar's runs that wait for your review", () => {
 
 	it("says when GitHub won't let you review it", async () => {
 		renderApp([gate({ you_may_review: false, reviewers: ["ops"] })]);
-		fireEvent.click(await screen.findByRole("button", { name: new RegExp(TITLE) }));
+		fireEvent.click(await screen.findByRole("button", { name: new RegExp(`^${TITLE}`) }));
 		expect(screen.getByRole("region", { name: TITLE })).toHaveTextContent(
 			"GitHub doesn't let you review this run, so someone else has to: ops."
 		);
@@ -123,6 +123,31 @@ describe("the sidebar's runs that wait for your review", () => {
 		act(() => focus(gate().id));
 		expect(await screen.findByRole("region", { name: TITLE })).toBeInTheDocument();
 		expect(ui.getState().selectedAgent).toBe(selected);
+	});
+
+	it("folds a run you dismiss under a quiet line, where it goes back", async () => {
+		const waiting = renderApp([gate()]);
+		const dismiss = vi.spyOn(waiting.source, "dismissRunGate");
+		fireEvent.click(await screen.findByRole("button", { name: `Dismiss ${TITLE}` }));
+		expect(dismiss).toHaveBeenCalledWith(gate().id, true);
+		expect(await screen.findByText(`Dismissed ${TITLE}`)).toBeInTheDocument();
+		cleanup();
+
+		const { source } = renderApp([gate({ dismissed: true })]);
+		const putBack = vi.spyOn(source, "dismissRunGate");
+		const section = await screen.findByRole("region", { name: "Runs you dismissed" });
+		const line = within(section).getByRole("button", { name: "1 dismissed run still waits" });
+		expect(within(section).queryByText(TITLE)).toBeNull();
+		fireEvent.click(line);
+		// It opens as before, and the fold holds its way back.
+		fireEvent.click(within(section).getByRole("button", { name: new RegExp(`^${TITLE}`) }));
+		expect(within(section).getByRole("region", { name: TITLE })).toBeInTheDocument();
+		fireEvent.click(line);
+		expect(openRunGateNow()).toBeNull();
+		expect(within(section).queryByText(TITLE)).toBeNull();
+		fireEvent.click(line);
+		fireEvent.click(within(section).getByRole("button", { name: "Put notification back" }));
+		expect(putBack).toHaveBeenCalledWith(gate().id, false);
 	});
 
 	it("hides once no run waits", async () => {
@@ -168,7 +193,7 @@ afterAll(() => {
 
 /** Opens the sample gate's card. */
 const openCard = async () => {
-	fireEvent.click(await screen.findByRole("button", { name: new RegExp(TITLE) }));
+	fireEvent.click(await screen.findByRole("button", { name: new RegExp(`^${TITLE}`) }));
 	return screen.getByRole("region", { name: TITLE });
 };
 
@@ -192,7 +217,7 @@ describe("an open card in the sidebar", () => {
 		const card = await openCard();
 		const answersOf = (name: string) =>
 			within(card).getByRole("button", { name }).parentElement;
-		expect(screen.getByRole("button", { name: new RegExp(TITLE) })).toHaveClass(
+		expect(screen.getByRole("button", { name: new RegExp(`^${TITLE}`) })).toHaveClass(
 			"sticky",
 			"top-0"
 		);
@@ -203,7 +228,7 @@ describe("an open card in the sidebar", () => {
 
 	it("scrolls to its card as it opens, and to what an answer does before you send it", async () => {
 		renderAnswering([GATE, SIGNED_IN]);
-		const row = await screen.findByRole("button", { name: new RegExp(TITLE) });
+		const row = await screen.findByRole("button", { name: new RegExp(`^${TITLE}`) });
 		intoView.mockClear();
 		const card = await openCard();
 		expect(intoView.mock.contexts).toEqual([row.parentElement]);
@@ -323,7 +348,7 @@ describe("approving and rejecting a run from its card", () => {
 			status: "run_gate_answered",
 			outcome: "left",
 		});
-		fireEvent.click(await screen.findByRole("button", { name: new RegExp(title) }));
+		fireEvent.click(await screen.findByRole("button", { name: new RegExp(`^${title}`) }));
 		const card = screen.getByRole("region", { name: title });
 		expect(card).toHaveTextContent("Pipeline #12");
 		expect(within(card).getByRole("link", { name: /Open on GitLab/ })).toHaveAttribute(

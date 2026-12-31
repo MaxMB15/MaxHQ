@@ -209,6 +209,11 @@ export const ACTIONS: Case[] = [
 			start: 1_700_000,
 		},
 	],
+	[
+		"dismissRunGate",
+		(s) => s.dismissRunGate("gate-1", true),
+		{ kind: "dismiss_run_gate", gate: "gate-1", dismissed: true },
+	],
 	["dismissMcp", (s) => s.dismissMcp("agent-1"), { kind: "dismiss_mcp", agent: "agent-1" }],
 	["deleteAgent", (s) => s.deleteAgent("agent-1"), { kind: "delete_agent", agent: "agent-1" }],
 	[

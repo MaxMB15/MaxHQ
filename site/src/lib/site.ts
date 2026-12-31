@@ -26,6 +26,8 @@ export const guideUrl = (site: Site, page?: string): string =>
 	page ? fileUrl(site, `guide/${page}.md`) : `${repoUrl(site)}/tree/main/guide`;
 /** The README's steps to build MaxHQ from source, under its "Build from source" heading. */
 export const buildUrl = (site: Site): string => `${repoUrl(site)}#build-from-source`;
+/** The repository's issues, for questions. */
+export const issuesUrl = (site: Site): string => `${repoUrl(site)}/issues`;
 /** SECURITY.md as GitHub shows it, with the button to report a vulnerability. */
 export const securityUrl = (site: Site): string => `${repoUrl(site)}/security/policy`;
 /** GitHub's form for a private vulnerability report. */

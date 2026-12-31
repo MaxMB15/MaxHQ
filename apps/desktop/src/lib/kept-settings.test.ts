@@ -112,7 +112,7 @@ describe("settings from a released app", () => {
 		prefs.resetClipboardPrefs();
 		expect(saved("maxhq.raw-text-keys")).toBeNull();
 		expect(saved("maxhq.usual-clipboard")).toBeNull();
-		expect(prefs.usualForms()).toEqual({ copy: "formatted", paste: "formatted" });
+		expect(prefs.usualForms()).toEqual({ copy: "raw", paste: "raw" });
 	});
 
 	it("reads and saves the sidebar", async () => {

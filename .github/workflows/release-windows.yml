@@ -32,6 +32,9 @@ permissions: {}
 env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: 0
+  # Where the app counts itself after a yes (counter/README.md). Unset, it
+  # never asks and sends nothing.
+  MAXHQ_COUNTER_URL: ${{ vars.MAXHQ_COUNTER_URL }}
 
 jobs:
   # The app for each Windows CPU with that CPU's maxd, as an NSIS installer

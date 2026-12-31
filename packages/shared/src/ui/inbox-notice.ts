@@ -21,7 +21,7 @@ import {
 	failureLines,
 	type InboxStep,
 	newlyAutoSettled,
-	restoreSteps,
+	undoSteps,
 } from "../view/inbox-actions";
 import type { ViewStore } from "../view/store";
 
@@ -42,6 +42,8 @@ export type InboxNotice = {
 	readonly text: string;
 	/** The calls that undo it, or none for a change that only starts once its Undo runs out. */
 	readonly undo: readonly InboxStep[];
+	/** Whether it has an Undo, which a change its device can't take back doesn't. */
+	readonly undoes: boolean;
 };
 
 /** A change no device can take back, so it waits while its notice offers an Undo. */
@@ -114,13 +116,18 @@ const show = (
 ) => {
 	hide(notices);
 	notices.waiting = waiting;
-	notices.store.setState({ notice: { id: notices.nextId++, text, undo } });
+	const undoes = undo.length > 0 || waiting !== undefined;
+	notices.store.setState({ notice: { id: notices.nextId++, text, undo, undoes } });
 	notices.timer = setTimeout(() => hide(notices), UNDO_MS);
 };
 
 /** Leaves a notice for a change that starts once its Undo runs out. */
 export const offerUndo = (notices: InboxNotices, text: string, waiting: WaitingChange): void =>
 	show(notices, text, [], waiting);
+
+/** Leaves a notice for a change that's done, which `back` undoes. */
+export const offerBack = (notices: InboxNotices, text: string, back: () => void): void =>
+	offerUndo(notices, text, { go: () => {}, back });
 
 const hold = (notices: InboxNotices, agents: readonly AgentId[]) => {
 	for (const id of agents) notices.ours.set(id, (notices.ours.get(id) ?? 0) + 1);
@@ -196,7 +203,9 @@ export const changeInbox = async (
 			: text
 				? text(outcome.done)
 				: doneText(first.change, outcome.done, notices.now());
-	if (words !== null) show(notices, words, restoreSteps(outcome.done));
+	if (words !== null && first) {
+		show(notices, words, undoSteps(notices.view.getState().view, first.change, outcome.done));
+	}
 	notices.store.setState({ failures: outcome.failures });
 	return outcome;
 };
@@ -204,7 +213,7 @@ export const changeInbox = async (
 /** Undoes the change the notice is for, while its Undo lasts. Whether there was one. */
 export const undoNotice = (notices: InboxNotices): boolean => {
 	const notice = notices.store.getState().notice;
-	if (!notice) return false;
+	if (!notice?.undoes) return false;
 	notices.waiting?.back();
 	notices.waiting = undefined;
 	hide(notices);

@@ -112,14 +112,16 @@ export const InboxNotice = () => {
 						>
 							{notice.text}
 						</span>
-						<button
-							type="button"
-							title={t("Undo {{value1}}", { value1: keyHint(SHORTCUTS.undo) })}
-							onClick={() => undoNotice(notices)}
-							className="h-[22px] shrink-0 cursor-pointer rounded-md px-1.5 font-semibold text-foreground-strong hover:bg-border"
-						>
-							{t("Undo")}
-						</button>
+						{notice.undoes ? (
+							<button
+								type="button"
+								title={t("Undo {{value1}}", { value1: keyHint(SHORTCUTS.undo) })}
+								onClick={() => undoNotice(notices)}
+								className="h-[22px] shrink-0 cursor-pointer rounded-md px-1.5 font-semibold text-foreground-strong hover:bg-border"
+							>
+								{t("Undo")}
+							</button>
+						) : null}
 						<button
 							type="button"
 							aria-label={t("Dismiss")}

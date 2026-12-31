@@ -62,6 +62,22 @@ const config: ExpoConfig = {
 		supportsTablet: true,
 		entitlements: ios.entitlements,
 		infoPlist: ios.infoPlist,
+		// What the app collects, for Apple: only the count someone said yes
+		// to, which nothing ties to them. Prebuild adds the reasons React
+		// Native has for the system calls it makes.
+		privacyManifests: {
+			NSPrivacyTracking: false,
+			NSPrivacyCollectedDataTypes: [
+				{
+					NSPrivacyCollectedDataType: "NSPrivacyCollectedDataTypeProductInteraction",
+					NSPrivacyCollectedDataTypeLinked: false,
+					NSPrivacyCollectedDataTypeTracking: false,
+					NSPrivacyCollectedDataTypePurposes: [
+						"NSPrivacyCollectedDataTypePurposeAnalytics",
+					],
+				},
+			],
+		},
 		...(ios.appleTeamId ? { appleTeamId: ios.appleTeamId } : {}),
 	},
 	android: {

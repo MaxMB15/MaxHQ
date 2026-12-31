@@ -25,7 +25,8 @@ use serde::{Deserialize, Serialize};
 use specta::Type;
 
 pub use maxhq_core::notify::{
-    place, title, Alert, Notification, NotificationSender, Notifier, Panes, RestartsShown,
+    place, title, Alert, Dismissal, Notification, NotificationSender, Notifier, Panes,
+    RestartsShown,
 };
 
 use crate::registry::{Queued, Registry, RegistryError};
@@ -355,7 +356,8 @@ fn undone(change: &InboxChange, title: &str) -> String {
         InboxChange::ContinueAtLimit { on: false } => {
             format!("stop {title} continuing after the usage limit")
         }
-        InboxChange::Clear { .. } => format!("clear {title} from the notifications"),
+        InboxChange::Clear { .. } => format!("dismiss {title} from the notifications"),
+        InboxChange::PutBack { .. } => format!("put {title} back in the notifications"),
         InboxChange::MemoryLimit { .. } => format!("change the memory limit of {title}"),
         InboxChange::KeepLoaded { on: true } => format!("keep {title} loaded"),
         InboxChange::KeepLoaded { on: false } => format!("let {title} unload"),

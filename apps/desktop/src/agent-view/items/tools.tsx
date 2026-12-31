@@ -153,7 +153,7 @@ const Output = ({
 export const CommandRow = ({ item }: { item: ItemOf<"command"> }) => {
 	useI18n();
 	const { agent, readOnly } = useRow();
-	const { open, held, running, live, toggle } = useCommandOutput(item, LIVE_LINES);
+	const { open, held, running, live, more, toggle, showAll } = useCommandOutput(item, LIVE_LINES);
 	// The row's line shows the command's first line, cut to fit. While find's
 	// active match is in the item, the details show the whole command, and
 	// find counts that instead.
@@ -196,20 +196,23 @@ export const CommandRow = ({ item }: { item: ItemOf<"command"> }) => {
 			running={running}
 			open={open}
 			onToggle={toggle}
-			below={live !== null ? <LiveOutput text={live} /> : null}
 			action={
 				finished ? (
 					<CommandRunMenu agent={readOnly ? null : agent} command={item.command} />
 				) : null
 			}
 		>
-			<Output
-				id={item.id}
-				command={whole ? item.command : undefined}
-				text={item.output}
-				truncated={item.output_truncated}
-				running={running}
-			/>
+			{live !== null ? (
+				<LiveOutput text={live} onShowAll={more ? showAll : null} />
+			) : (
+				<Output
+					id={item.id}
+					command={whole ? item.command : undefined}
+					text={item.output}
+					truncated={item.output_truncated}
+					running={running}
+				/>
+			)}
 		</ToolRow>
 	);
 };

@@ -627,6 +627,48 @@ impl Rig {
     }
 }
 
+#[tokio::test]
+async fn a_gate_you_dismiss_waits_quietly_until_its_run_moves_on() {
+    let (mut rig, id) = Rig::waiting().await;
+    let dismiss = |rig: &Rig, on| {
+        let said = rig.watcher.answers().dismiss(id, on, NOW);
+        assert_eq!(said, ActionOutcome::Done);
+        rig.gates()[0].dismissed
+    };
+    assert!(dismiss(&rig, true), "it still waits, dismissed");
+    assert!(!dismiss(&rig, false), "put back");
+    assert!(dismiss(&rig, true));
+
+    // Another look and a restart keep it so.
+    rig.wait_on("octo/app", "e2", vec![waiting(42, "t2")]);
+    rig.watcher.look(NOW.after(MINUTE)).await;
+    assert!(rig.gates()[0].dismissed);
+    rig.restart();
+    rig.watcher.look(NOW.after(MINUTE * 2)).await;
+    assert!(rig.gates()[0].dismissed);
+    assert_eq!(rig.logged(), (1, 2), "its push and that you dismissed it");
+
+    // Asking again at a later job is news.
+    rig.wait_on("octo/app", "e3", Vec::new());
+    rig.watcher.look(NOW.after(MINUTE * 3)).await;
+    assert_eq!(rig.logged(), (1, 0), "nothing of it is remembered");
+    rig.wait_on("octo/app", "e4", vec![waiting(42, "t4")]);
+    rig.watcher.look(NOW.after(MINUTE * 4)).await;
+    assert!(!rig.gates()[0].dismissed);
+
+    // So is a job that asks again before the read after your answer.
+    assert!(dismiss(&rig, true));
+    rig.answer(id, GateAnswer::Approve, "", Asker::App).await;
+    rig.wait_on("octo/app", "e5", vec![waiting(42, "t5")]);
+    rig.watcher.look(NOW.after(MINUTE * 5)).await;
+    assert!(!rig.gates()[0].dismissed);
+
+    // One that has gone needs nothing.
+    let gone = RunGateId::derive("gone");
+    let said = rig.watcher.answers().dismiss(gone, true, NOW);
+    assert_eq!(said, ActionOutcome::Done);
+}
+
 fn phone(everything: bool) -> Asker {
     Asker::Phone {
         phone: PHONE.parse().unwrap(),

@@ -22,7 +22,7 @@ import { openAdmissions } from "@maxhq/shared/ui/admission";
 import { addedLine } from "@maxhq/shared/ui/hide-project";
 import { OTHER_PLACES } from "@maxhq/shared/ui/rows";
 import { openRunReviews } from "@maxhq/shared/run-gates/answer";
-import { openRunGates } from "@maxhq/shared/run-gates/gates";
+import { dismissedRunGates, openRunGates } from "@maxhq/shared/run-gates/gates";
 import { inboxList, type InboxRow } from "@maxhq/shared/view/inbox-list";
 import { notesEntry, remoteNotesReach } from "@maxhq/shared/view/notes";
 import type { ViewState } from "@maxhq/shared/view/replica";
@@ -37,6 +37,13 @@ export type InboxItem =
 	| { readonly kind: "admission"; readonly key: string; readonly admission: Admission }
 	| { readonly kind: "gate"; readonly key: string; readonly gate: RunGate }
 	| { readonly kind: "review"; readonly key: string; readonly review: RunReview }
+	| {
+			/** The line the runs you dismissed fold under, while they still wait. */
+			readonly kind: "dismissed";
+			readonly key: string;
+			readonly count: number;
+			readonly open: boolean;
+	  }
 	| {
 			readonly kind: "needs";
 			readonly key: string;
@@ -111,6 +118,9 @@ export type InboxItem =
 /** The key of the entry that opens the settled agents. */
 export const SETTLED = "settled";
 
+/** The key of the entry that opens the runs you dismissed. */
+export const DISMISSED = "dismissed-runs";
+
 /**
  * The list's entries: the groups you closed show only their heading,
  * unless the filter has words, which opens them all.
@@ -136,6 +146,14 @@ export const inboxItems = (
 	}
 	if (list.waiting.length + list.later.length > 0)
 		items.push({ kind: "needs", key: "needs", items: list.waiting, later: list.later });
+	const dismissed = dismissedRunGates(view);
+	if (dismissed.length > 0) {
+		const open = shown.has(DISMISSED);
+		items.push({ kind: "dismissed", key: DISMISSED, count: dismissed.length, open });
+		if (open) {
+			for (const gate of dismissed) items.push({ kind: "gate", key: gateKey(gate.id), gate });
+		}
+	}
 	const proposals = skillProposals(view);
 	if (proposals.length > 0) items.push({ kind: "skills", key: "skills", proposals });
 	if (filtering || view.tables.agent.size > 0) items.push({ kind: "filter", key: "filter" });

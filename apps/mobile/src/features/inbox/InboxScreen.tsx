@@ -51,6 +51,8 @@ import type { Agent, AttentionId } from "@maxhq/shared/bindings";
 import { MAX_FIND_QUERY } from "@maxhq/shared/find/search";
 import { useNow } from "@maxhq/shared/lib/clock";
 import { searchWords } from "@maxhq/shared/lib/words";
+import { dismissStep } from "@maxhq/shared/notices/dismiss";
+import { dismissedRunsText } from "@maxhq/shared/run-gates/dismiss";
 import { plural } from "@maxhq/shared/status/format";
 import { deviceReach } from "@maxhq/shared/status/reach";
 import { changeInbox, watchAutoSettles } from "@maxhq/shared/ui/inbox-notice";
@@ -95,6 +97,7 @@ import { useLetsEach } from "../phone/everything";
 import { pullsEntryTitle } from "../pulls/pulls";
 import { SkillChanges } from "../skills/SkillChanges";
 import { NodeGlyph } from "../workflow/NodeGlyph";
+import { CountingQuestion } from "../counting/CountingQuestion";
 import { UpdateBanners } from "../updates/UpdateBanners";
 import { UsageButton } from "../usage/UsageButton";
 import { Conversations } from "./Conversations";
@@ -109,7 +112,7 @@ import { letsTakeOut } from "./take-out";
 import { tc } from "../macs/wording";
 import { AgentRow } from "./AgentRow";
 import { BAR, NoticeBar, SelectionBar } from "./Bars";
-import { type InboxItem, inboxItems, SETTLED } from "./items";
+import { DISMISSED, type InboxItem, inboxItems, SETTLED } from "./items";
 import { NeedsYou } from "./NeedsYou";
 
 // How many device dots the header's button shows before it lets the count speak.
@@ -164,12 +167,15 @@ export const InboxScreen = ({ navigation }: ScreenProps<"Inbox">) => {
 	useEffect(() => watchAutoSettles(notices), [notices]);
 
 	const devices = useMemo(() => deviceReach(view, now), [view, now]);
+	const focus = useStore(gateFocus, (state) => state.focus);
+	// A push about a run you dismissed since unfolds the line it's under.
+	const folded = focus !== null && view.tables.run_gate.get(focus.gate)?.dismissed === true;
+	if (folded && !shown.has(DISMISSED)) setShown(new Set([...shown, DISMISSED]));
 	const items = useMemo(
 		() => inboxItems(view, now, closed, shown, { workingShelf, words: searchWords(query) }),
 		[view, now, closed, shown, workingShelf, query]
 	);
 	const list = useRef<FlatList<InboxItem>>(null);
-	const focus = useStore(gateFocus, (state) => state.focus);
 	// A push about a run that waits opened the inbox: scroll to its card,
 	// and draw again once the mark fades.
 	const focused = focusIndex(
@@ -216,6 +222,14 @@ export const InboxScreen = ({ navigation }: ScreenProps<"Inbox">) => {
 		const menu = swipeMenu(view, agent, now);
 		if (!menu) return [];
 		const actions: SwipeAction[] = [];
+		if (menu.dismiss) {
+			const { steps } = menu.dismiss;
+			actions.push({
+				label: t("Dismiss"),
+				tone: "secondary",
+				onPress: () => change(steps),
+			});
+		}
 		if (menu.wake) {
 			const wake = menu.wake;
 			actions.push({
@@ -272,8 +286,25 @@ export const InboxScreen = ({ navigation }: ScreenProps<"Inbox">) => {
 						placeOf={placeOf}
 						tagOf={tagFor}
 						onOpen={open}
+						onDismiss={(agent, through) => {
+							const step = dismissStep(view, agent, through);
+							return step && (() => change([step]));
+						}}
 						now={now}
 					/>
+				);
+			case "dismissed":
+				return (
+					<Pressable
+						accessibilityRole="button"
+						accessibilityState={{ expanded: item.open }}
+						onPress={() => setShown((set) => toggle(set, DISMISSED))}
+						hitSlop={slop(LINE)}
+						style={styles.more}
+					>
+						<Chevron dir={item.open ? "down" : "right"} size={12} />
+						<Text style={styles.moreLabel}>{dismissedRunsText(item.count)}</Text>
+					</Pressable>
 				);
 			case "skills":
 				return (
@@ -635,6 +666,7 @@ export const InboxScreen = ({ navigation }: ScreenProps<"Inbox">) => {
 				</Dispatcher>
 			)}
 			<RenameDialog dialog={dialog} />
+			<CountingQuestion />
 			<CustomSnoozeHost
 				onEditOptions={() => navigation.navigate("SettingsPage", { page: "agent-list" })}
 			/>

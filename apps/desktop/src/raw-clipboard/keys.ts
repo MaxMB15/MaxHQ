@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Max Boksem
 
-// The keys that copy, cut and paste as raw text, and how they're saved. Set
-// the usual keys to raw text and these keep formatting instead, see forms.ts. A key is taken as it's set on every system: the
-// defaults hold Control and Shift on a Mac too, where Command and C stays
-// the usual copy.
+// The other keys for copy, cut and paste, and how they're saved. They keep
+// formatting while the usual keys work as raw text, as they come, and work
+// as raw text once those are set to keep formatting, see forms.ts. A key is
+// taken as it's set on every system: the defaults hold Control and Shift on
+// a Mac too, where Command and C stays the usual copy.
 
 import type { ClipboardEdit } from "@maxhq/shared/bindings";
 

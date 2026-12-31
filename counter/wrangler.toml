@@ -1,0 +1,19 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Max Boksem
+
+name = "maxhq-counter"
+main = "src/index.ts"
+compatibility_date = "2026-12-28"
+workers_dev = true
+preview_urls = false
+
+# Off, and it has to stay off: Cloudflare's logs can keep the IP address of
+# everyone who sends a message, and they're on for a new worker.
+[observability]
+enabled = false
+
+[[d1_databases]]
+binding = "DB"
+database_name = "maxhq-counter"
+# What `wrangler d1 create` gave. README.md has the steps.
+database_id = "PUT-THE-DATABASE-ID-HERE"

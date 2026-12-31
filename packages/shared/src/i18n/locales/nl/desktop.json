@@ -1857,5 +1857,7 @@
 	"who writes drafts": "wie concepten schrijft",
 	"Draft text": "Tekst schrijven",
 	"Show finished work": "Afgerond werk tonen",
-	"Disk space": "Schijfruimte"
+	"Disk space": "Schijfruimte",
+	"Dismiss {{title}}": "{{title}} verwerpen",
+	"Runs you dismissed": "Runs die je verwierp"
 }

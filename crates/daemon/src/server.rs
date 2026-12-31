@@ -110,7 +110,7 @@ const NOT_FOR_DRAFTS: &str = "Only the MaxHQ app and phones that proved their ke
 /// The refusal for a run's review from a connection that isn't the app or
 /// a proven phone.
 const NOT_FOR_RUN_GATES: &str = "Only the MaxHQ app and phones that proved their keys may \
-                                 approve or reject a run on this device.";
+                                 approve, reject or dismiss a run on this device.";
 
 /// The refusal for forking an agent from anything but the app or a phone.
 const NOT_FOR_FORKS: &str = "Only the MaxHQ app and phones that proved their keys may fork an \
@@ -1707,7 +1707,16 @@ impl Connection {
                 self.answer_when(key, tokio::spawn(answer));
                 Ok(())
             }
-            message @ ClientMessage::AnswerRunGate { .. } => {
+            ClientMessage::DismissRunGate {
+                key,
+                gate,
+                dismissed,
+            } if self.terminal_caller().is_some() => {
+                self.outcome(key, crate::run_gates::dismiss(gate, dismissed))
+                    .await
+            }
+            message @ (ClientMessage::AnswerRunGate { .. }
+            | ClientMessage::DismissRunGate { .. }) => {
                 self.refuse(&message, ErrorCode::NotAllowed, NOT_FOR_RUN_GATES)
                     .await
             }
@@ -3969,6 +3978,11 @@ pub(crate) mod tests {
                     answer: maxhq_protocol::run_gates::GateAnswer::Approve,
                     comment: String::new(),
                 },
+                ClientMessage::DismissRunGate {
+                    key: IdempotencyKey::generate(),
+                    gate: maxhq_protocol::ids::RunGateId::derive("octo/app:42:1:macos-signing"),
+                    dismissed: true,
+                },
                 open_pull(IdempotencyKey::generate()),
                 pull_act(maxhq_protocol::pulls::PullAction::Rerun { check: None }),
                 pull_act(maxhq_protocol::pulls::PullAction::AutoMerge { method: None }),
@@ -3979,6 +3993,7 @@ pub(crate) mod tests {
             ]
         };
         let not_for = [
+            NOT_FOR_RUN_GATES,
             NOT_FOR_RUN_GATES,
             NOT_FOR_OPENING,
             NOT_FOR_PULL_ACTS,

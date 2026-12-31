@@ -20,8 +20,8 @@ export type Form = "formatted" | "raw";
 /** What the usual keys do. Cut goes with copy. */
 export type UsualForms = { readonly copy: Form; readonly paste: Form };
 
-/** The usual keys keep formatting, as they do in any app. */
-export const DEFAULT_FORMS: UsualForms = { copy: "formatted", paste: "formatted" };
+/** The usual keys work as raw text, so what you copy from an agent is what it wrote. */
+export const DEFAULT_FORMS: UsualForms = { copy: "raw", paste: "raw" };
 
 /** The form the usual key works in. */
 export const usualForm = (edit: ClipboardEdit, forms: UsualForms): Form =>

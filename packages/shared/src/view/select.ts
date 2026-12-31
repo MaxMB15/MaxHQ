@@ -38,7 +38,7 @@ import { wslMachine } from "../status/wsl";
 import { claimNames } from "../ui/link-claim";
 import { liveRunAgents } from "../workflow/select";
 
-import { inboxOf, isSnoozed } from "./inbox";
+import { inboxOf, isDismissed, isSnoozed } from "./inbox";
 import { projectsWithNotes } from "./note-heads";
 import { elsewhereCheck, ownProjects } from "./own-projects";
 import { byPin } from "./pin-order";
@@ -659,12 +659,15 @@ export type NeedsYouItem = {
 	readonly actions: readonly AttentionEvent[];
 	/** When it began waiting, which its age counts from. */
 	readonly since: Timestamp;
+	/** Up to when a Dismiss of the row clears: its newest action's time, or `since`. */
+	readonly through: Timestamp;
 };
 
 /**
  * The "Needs you" box: what waits now, the questions first and then the
  * actions, each the longest waiting first, and the actions you put off with
- * Later, which fold under one line and leave the badge.
+ * Later, which fold under one line and leave the badge. What you dismissed
+ * is in neither: its agent's own row and card still show it.
  */
 export type NeedsYouList = {
 	readonly now: readonly NeedsYouItem[];
@@ -687,6 +690,7 @@ const actionRow = (
 	kind: "action",
 	actions,
 	since: first.created_at,
+	through: actions.at(-1)?.created_at ?? first.created_at,
 });
 
 /** Everything waiting on you at `now`, and the actions you put off. */
@@ -695,7 +699,8 @@ export const needsYouList = (view: ViewState, now: Timestamp = Date.now()): Need
 	for (const agent of all(view, "agent")) {
 		if (agent.activity.state !== "needs_input") continue;
 		const attention = attentionOf(view, agent);
-		if (isAction(attention)) continue;
+		const since = attention?.created_at ?? agent.last_activity_at;
+		if (isAction(attention) || isDismissed(view, agent, since)) continue;
 		const ask =
 			attention?.kind === "permission"
 				? t("Allow?")
@@ -708,7 +713,8 @@ export const needsYouList = (view: ViewState, now: Timestamp = Date.now()): Need
 			ask,
 			kind: "question",
 			actions: [],
-			since: attention?.created_at ?? agent.last_activity_at,
+			since,
+			through: since,
 		});
 	}
 	// An action waits on you whether or not its agent works meanwhile, as
@@ -719,7 +725,10 @@ export const needsYouList = (view: ViewState, now: Timestamp = Date.now()): Need
 		.filter(isAction)
 		.sort((a, b) => a.created_at - b.created_at || a.id.localeCompare(b.id));
 	for (const event of events) {
-		const into = isPutOff(event, now) ? putOff : open;
+		const later = isPutOff(event, now);
+		const agent = view.tables.agent.get(event.agent);
+		if (!later && agent && isDismissed(view, agent, event.created_at)) continue;
+		const into = later ? putOff : open;
 		into.set(event.agent, [...(into.get(event.agent) ?? []), event]);
 	}
 	const rows = (by: Map<string, AttentionEvent[]>): NeedsYouItem[] =>

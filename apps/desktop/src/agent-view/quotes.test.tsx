@@ -67,6 +67,9 @@ afterEach(() => {
 });
 
 describe("TimelineQuotes", () => {
+	beforeEach(() => setUsualForms({ copy: "formatted" }));
+	afterEach(resetClipboardPrefs);
+
 	it("offers Add to chat, the other agents and Copy on a right click on the selection", () => {
 		const { text, contextMenu } = setup();
 		const event = fireEvent.contextMenu(text.parentElement!, { clientX: 40, clientY: 10 });
@@ -113,7 +116,6 @@ describe("TimelineQuotes", () => {
 			accelerator: "Control+Shift+KeyC",
 			enabled: true,
 		});
-		resetClipboardPrefs();
 	});
 
 	it("leaves a right click off the selection to the webview", () => {

@@ -27,6 +27,7 @@ import { useTheme } from "@/app/theme";
 import { hangGuard } from "@/lib/hang-guard";
 import { cn } from "@/lib/utils";
 import { askToOpen } from "@/native/page-links";
+import { useFrameCopies } from "@/raw-clipboard/frame-copies";
 import { framePageUrl } from "@/viewer/load";
 import { FRAME_SANDBOX } from "@/viewer/messages";
 import { formatBytes } from "@maxhq/shared/agent-view/format";
@@ -211,6 +212,7 @@ const FrameRun = ({
 	const { t } = useI18n();
 	const services = useServicesIfAny();
 	const frame = useRef<HTMLIFrameElement>(null);
+	useFrameCopies(frame);
 	// Read when a link asks, so a new name doesn't run the page again.
 	const asking = useRef({ services, from });
 	useEffect(() => {

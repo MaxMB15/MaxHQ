@@ -6172,7 +6172,7 @@ pub(crate) mod tests {
             refusals(&h),
             [(
                 format!("inbox:{}", kept[0]),
-                format!("Couldn't clear b title from the notifications on devbox: {too_old}")
+                format!("Couldn't dismiss b title from the notifications on devbox: {too_old}")
             )]
         );
 

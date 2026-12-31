@@ -3,7 +3,7 @@
 
 // Settings, as a short first page of cards whose rows open a page each:
 // the usage calendar, this phone's name and language, the Macs it pairs
-// with, About, then the app's pages (the agent list, the composer, what
+// with, About, Privacy, then the app's pages (the agent list, the composer, what
 // shows above the conversation, notifications, prompts, the dispatcher,
 // agent tools, the agent CLIs and the skill library), the logins, each project's
 // settings, and the devices with each one's settings and, by hand, the
@@ -33,6 +33,7 @@ import { Header } from "../../ui/Header";
 import { KeyboardScreen } from "../../ui/KeyboardScreen";
 import { reachSummary } from "../devices/summary";
 import { readsAsHostKey } from "./host-key";
+import { PrivacyCard } from "../counting/PrivacyCard";
 import { nameNote, phoneName } from "../macs/macs";
 import { PairedMacsCard } from "../macs/PairedMacsCard";
 import { type SettingsPage, settingsPageTitle } from "../settings/SettingsPageScreen";
@@ -159,6 +160,7 @@ export const PhoneScreen = ({ navigation, route }: ScreenProps<"Settings">) => {
 					<Card title={t("This phone")}>
 						<LanguageRow first />
 					</Card>
+					<PrivacyCard />
 					<AppCard navigation={navigation} />
 				</ScrollView>
 			</View>
@@ -193,6 +195,7 @@ export const PhoneScreen = ({ navigation, route }: ScreenProps<"Settings">) => {
 				</Card>
 				<PairedMacsCard phone={phone} onPair={() => navigation.navigate("Scan")} />
 				<AboutSection />
+				<PrivacyCard />
 				<AppCard navigation={navigation} />
 				<LoginsCard navigation={navigation} />
 				<ProjectsCard navigation={navigation} view={view} />

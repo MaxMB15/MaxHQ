@@ -52,9 +52,12 @@ maxhq-speech = { workspace = true, features = ["mic"] }
 
 # Notifications on macOS go through UNUserNotificationCenter directly, so a
 # click can say which agent it was for. The composer's spell check, menu,
-# picker, clipboard and thumbnails go through AppKit and Quick Look.
+# picker, clipboard and thumbnails go through AppKit and Quick Look. An
+# update is unpacked beside the app and trades places with its Contents, see
+# updater/in_place.rs, with crates the updater plugin already brings.
 [target.'cfg(target_os = "macos")'.dependencies]
 block2 = { workspace = true }
+flate2 = { workspace = true }
 objc2 = { workspace = true }
 objc2-app-kit = { workspace = true, features = [
     "std",
@@ -107,6 +110,9 @@ objc2-quick-look-thumbnailing = { workspace = true, features = [
     "QLThumbnailRepresentation",
 ] }
 objc2-user-notifications = { workspace = true }
+rustix = { workspace = true, features = ["fs"] }
+tar = { workspace = true }
+tempfile = { workspace = true }
 
 # Off macOS one implementation serves Linux and Windows: arboard for the
 # clipboard, png for its pictures and thumbnails, trash for the Trash, the

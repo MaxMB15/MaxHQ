@@ -185,7 +185,7 @@ To restart the CLI alone once the turn ends, right-click the agent, or open **Me
 Type a trigger in the composer to pick something, and it goes in as a pill the agent can read.
 
 - `@` picks files, folders, agents and notes.
-- `#` picks pull requests and issues. Pasting a GitHub link to one, such as a pull request on owner/repo, turns it into a pill too. In a GitLab project `#` picks merge requests and issues, a pasted link to one on a GitLab a device is signed in to becomes a pill, and so does a project's path with a number typed after it, such as group/sub/app#12.
+- `#` picks pull requests and issues. Pasting a GitHub link to one with formatting, `⌃⇧V`, turns it into a pill too, such as a pull request on owner/repo. `⌘V` leaves it as text. In a GitLab project `#` picks merge requests and issues, a link to one on a GitLab a device is signed in to becomes a pill the same way, and so does a project's path with a number typed after it, such as group/sub/app#12.
 - `$` picks skills.
 - `/` as the first word lists the agent's commands. See the next section.
 
@@ -358,7 +358,7 @@ The sidebar works as an inbox: agents that need you rise to **Needs you**, and t
 
 A settled agent moves to the **Settled** shelf and MaxHQ stops its process. New activity brings it back. Press ⇧⌘P to pin an agent to the top. ⌘Z undoes the last change while its notice shows.
 
-**Needs you** holds only agents waiting on an answer, such as an approval card or a question. An agent that finished a turn you haven't read stays under its project, marked **Done, unread**, and ⌘J skips it. The bell and the app's badge still count it while **Finished** is picked under **Badge** in Settings, under **Notifications**, as it is at first. Opening the agent clears it.
+**Needs you** holds only agents waiting on an answer, such as an approval card or a question. An agent that finished a turn you haven't read stays under its project, marked **Done, unread**, and ⌘J skips it. The bell and the app's badge still count it while **Finished** is picked under **Badge** in Settings, under **Notifications**, as it is at first. Opening the agent clears it. To take an agent out of **Needs you** without answering it, point at its row there and click the ×. It still waits, and says **Input** in gray under its project. See [Dismiss what you don't want to hear about](notifications.md#dismiss-what-you-dont-want-to-hear-about).
 
 Right-click an agent, or click its **⋯**, for **Settle**, **Snooze**, **Pin**, **Rename** and more. Select several to act on them at once.
 
@@ -375,7 +375,7 @@ The dot by each agent and the line under its name say what it's doing, in the si
 - **Waiting**: its turn ended, but it waits on work of its own and goes on by itself when that ends. The line says what: **Waiting on 2 agents**, **Waiting on pnpm test**, or **Waiting · wakes at 14:20** for a wakeup it set. Its dot spins, unless your system asks for reduced motion. A waiting agent never counts on the badge, and Stop still stops it.
 - **Done · serving**: its turn ended and it left something running, such as a dev server. The line names the lowest port it serves, as in **Done · serving :5173**, or else what runs.
 
-A command shows what it prints while it runs: the last lines sit under its step and follow the end, for a command in the background too. Scroll up in them and they hold still until you're back at the end. Click the step to see all of the output, and again to leave only its line. Once the command ends, the step is one line again, unless you opened it. The phone shows fewer lines. With Claude Code, the output starts about two seconds in, and an older version of it shows the output only at the end.
+A command shows what it prints while it runs: the last lines sit under its step and follow the end, for a command in the background too. Scroll up in them and they hold still until you're back at the end. **Show all** above them opens all of the output. Click the step to leave only its line for as long as the command runs, and again to open all of the output. Once the command ends, the step is one line again, unless you opened it. The phone shows fewer lines. With Claude Code, the output starts about two seconds in, and an older version of it shows the output only at the end.
 
 Claude Code and Codex agents get two tools of their own for this, which need no permission. **Post an update** posts the update. **Wait on a background command** marks a command or monitor the agent started in the background, so it stays **Waiting** until that ends; only Claude Code has background commands to mark. Every agent can use it to wait on a command you ran with ! and sent it, as [Terminals and ! commands](terminals.md) says.
 
@@ -592,14 +592,14 @@ Scroll up and a **Jump to latest** pill shows at the bottom. It reads "3 new ite
 
 <!-- id: agents-composer/copy -->
 
-Select part of an agent's reply and copy it with ⌘C. It goes on the clipboard twice: as Markdown, for a composer, a terminal or an editor, and as plain HTML, for a document, a chat or a mail.
+Select part of an agent's reply and copy it with ⌘C. You get its Markdown as the agent wrote it, as plain text only.
 
 - Headings, lists, links, tables and code blocks keep their Markdown. Math comes back as `$...$`, and a Mermaid diagram as its source.
 - A selection inside one code block copies just the code. A formula or a diagram copies whole, even from part of it.
-- A selection that runs past one reply, or one in a message you wrote, copies the way a browser would.
-- To copy a whole reply, point at it and click the copy button under it, **Copy the reply as Markdown**. It puts the HTML on the clipboard too.
+- A selection that runs over several messages copies each one's Markdown, and a line for each step between them.
+- To copy a whole reply, point at it and click the copy button under it, **Copy the reply as Markdown**.
 - **Copy as Markdown** in the agent's **More** menu copies the whole conversation, and **Export as Markdown…** saves it in a file.
-- **Copy as raw text**, `⌃⇧C`, copies the Markdown alone. The **Keyboard** card in Settings can swap it with ⌘C. See [Settings](settings.md).
+- **Copy with formatting**, `⌃⇧C`, puts plain HTML on the clipboard too, for a document, a chat or a mail. The **Keyboard** card in Settings can swap it with ⌘C, and the copy button then adds the HTML as well. See [Settings](settings.md).
 
 ## Open a file an agent names
 

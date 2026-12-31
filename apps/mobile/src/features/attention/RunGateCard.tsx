@@ -27,7 +27,9 @@ import {
 	phonesBarredNote,
 	unanswerableNote,
 } from "@maxhq/shared/run-gates/answer";
+import { canDismissGate, dismissGate } from "@maxhq/shared/run-gates/dismiss";
 import { runGateCard } from "@maxhq/shared/run-gates/gates";
+import { noticesOf } from "@maxhq/shared/ui/inbox-notice";
 import { formatSpanShort } from "@maxhq/shared/status/format";
 import type { ViewState } from "@maxhq/shared/view/replica";
 
@@ -35,6 +37,7 @@ import { useServices } from "../../services";
 import { color, radius, size, tint } from "../../theme";
 import { Button } from "../../ui/Button";
 import { ExternalLink, UserCheck } from "../../ui/glyphs";
+import { DismissButton } from "../inbox/DismissButton";
 import { NeedsSwitch, useLetsPhone } from "../phone/everything";
 import { GateAnswerSheet } from "./GateAnswerSheet";
 import { gateFacts, gateWhere } from "./run-gate";
@@ -52,12 +55,14 @@ export const RunGateCard = ({
 	marked?: boolean;
 }) => {
 	const { t } = useI18n();
-	const { source } = useServices();
+	const services = useServices();
+	const { source } = services;
 	const lets = useLetsPhone(gate.device);
 	const [asking, setAsking] = useState<GateAnswer | null>(null);
 	const [sending, setSending] = useState(false);
 	const [failure, setFailure] = useState<string | null>(null);
 	const card = runGateCard(view, gate, now);
+	const dismissed = gate.dismissed === true;
 	const WORDS = answerWords(card);
 	const facts = gateFacts(card);
 	const canAnswer = answerable(view, gate);
@@ -81,7 +86,7 @@ export const RunGateCard = ({
 
 	return (
 		<View
-			style={[styles.card, marked && styles.marked]}
+			style={[styles.card, dismissed && styles.dismissed, marked && styles.marked]}
 			accessibilityLabel={t("Run waiting for your review: {{title}}", { title: card.title })}
 		>
 			<View style={styles.head}>
@@ -90,6 +95,14 @@ export const RunGateCard = ({
 					{card.title}
 				</Text>
 				<Text style={styles.since}>{formatSpanShort(Math.max(0, now - card.since))}</Text>
+				{canDismissGate(view, gate) ? (
+					<DismissButton
+						dismissed={dismissed}
+						onPress={() =>
+							void dismissGate(noticesOf(services), gate, card.title, !dismissed)
+						}
+					/>
+				) : null}
 			</View>
 			<Text style={styles.where} numberOfLines={2}>
 				{gateWhere(card)}
@@ -178,6 +191,7 @@ const styles = StyleSheet.create({
 		borderColor: tint(color.primary, 0.45),
 		backgroundColor: color.card,
 	},
+	dismissed: { borderColor: color.input },
 	marked: {
 		borderWidth: 2,
 		borderColor: color.primary,

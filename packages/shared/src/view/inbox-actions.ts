@@ -11,6 +11,7 @@ import { t } from "../i18n";
 import type { Agent, AgentId, Inbox, InboxChange, Timestamp } from "../bindings";
 import { formatWhen, plural } from "../status/format";
 import { canContinueAtLimit, continuesAfterLimit } from "../settings/limits";
+import { DISMISS_WORDS, dismissSteps, takesPutBack } from "../notices/dismiss";
 import { type NotifyMenu, notifyMenu } from "../notices/quiet";
 import { keptByAutomation } from "../tasks/place";
 import { atLimit, blockingWindow } from "../status/usage";
@@ -117,6 +118,10 @@ export type InboxMenu = {
 	 * has no choice.
 	 */
 	readonly notify: NotifyMenu | null;
+	/** Takes what they wait on you with out of the bell and Needs you. */
+	readonly dismiss: InboxChoice | null;
+	/** Puts back what a dismiss took out, while they still wait on it. */
+	readonly putBack: InboxChoice | null;
 };
 
 /** The menu for these agents, which come from `inboxTargets`. */
@@ -176,6 +181,10 @@ export const inboxMenu = (
 				? t("Kept active by an automation")
 				: t("Some are kept active by an automation");
 
+	const steps = dismissSteps(view, targets, now);
+	const choiceOf = (label: string, made: readonly InboxStep[]): InboxChoice | null =>
+		made.length === 0 ? null : { label: counted(label, made.length, several), steps: made };
+
 	const switchable =
 		targets.length > 0 && targets.every((agent) => canContinueAtLimit(view, agent));
 	const carrying = switchable ? targets.filter((agent) => continuesAfterLimit(view, agent)) : [];
@@ -199,6 +208,8 @@ export const inboxMenu = (
 		),
 		continueAtLimit: stopping.length === 0 ? "on" : carrying.length === 0 ? "off" : "mixed",
 		notify: notifyMenu(view, targets),
+		dismiss: choiceOf(DISMISS_WORDS.dismiss, steps.dismiss),
+		putBack: choiceOf(DISMISS_WORDS.putBack, steps.putBack),
 	};
 };
 
@@ -274,8 +285,11 @@ export const doneText = (
 				change_on____on_____off: change.on ? t("on") : t("off"),
 				them: them,
 			});
-		case "dismiss_woke":
 		case "clear":
+			return t("Dismissed {{them}}", { them });
+		case "put_back":
+			return t("Put {{them}} back", { them });
+		case "dismiss_woke":
 		case "memory_limit":
 		case "keep_loaded":
 		case "full_speed":
@@ -320,6 +334,31 @@ export const restoreSteps = (before: readonly Agent[]): InboxStep[] => {
 };
 
 /**
+ * The calls that undo `change` for these agents, as they were `before` it.
+ * What you dismissed goes back by itself, since `restore` leaves that be;
+ * none for an agent whose device can't put it back.
+ */
+export const undoSteps = (
+	view: ViewState,
+	change: InboxChange,
+	before: readonly Agent[]
+): InboxStep[] => {
+	if (change.change !== "clear" && change.change !== "put_back") return restoreSteps(before);
+	return before.flatMap((agent): InboxStep[] => {
+		const { cleared = null } = inboxOf(agent);
+		if (change.change === "put_back") {
+			return cleared === null
+				? []
+				: [{ agents: [agent.id], change: { change: "clear", through: cleared } }];
+		}
+		const device = view.tables.workspace.get(agent.workspace)?.device;
+		return device !== undefined && takesPutBack(view, device)
+			? [{ agents: [agent.id], change: { change: "put_back", cleared } }]
+			: [];
+	});
+};
+
+/**
  * Agents auto-settle settled between two views: settled by it now, and in
  * the earlier view without that. An agent the earlier view didn't have
  * doesn't count, since it's new to the window rather than just settled.
@@ -354,6 +393,9 @@ const TRIED: Record<InboxChange["change"], string> = {
 	},
 	get clear() {
 		return t("clear the notification for");
+	},
+	get put_back() {
+		return t("put back the notification for");
 	},
 	get memory_limit() {
 		return t("change the memory limit for");
