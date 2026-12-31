@@ -406,6 +406,7 @@ The pre-commit hook and CI run the ones a change affects, and `pnpm check:all` r
 | `crates/hold`       | The holder that keeps one agent CLI alive across `maxd` restarts                  |
 | `crates/wire`       | One writer per connection, so control messages overtake file data                 |
 | `crates/transfer`   | File and folder transfers that stay inside their folder                           |
+| `crates/pq`         | Post-quantum key exchange for TLS and pushes, always beside X25519                |
 | `crates/term`       | Headless terminal emulation                                                       |
 | `crates/vm`         | The macOS test VM helper                                                          |
 | `crates/workflow`   | The `maxhq.workflow` reader                                                       |

@@ -304,6 +304,7 @@ mod tests {
             environment: maxhq_protocol::phones::PushEnvironment::Production,
             kinds: vec![PushKind::NeedsInput],
             service: maxhq_protocol::phones::PushService::Fcm,
+            hybrid_public: None,
         };
         let data = Data {
             c: "c2VhbGVk".into(),

@@ -274,7 +274,7 @@ fn scope(name: &str) -> &'static str {
 /// A CA, as PEM, and a server's TLS settings with a certificate it signed
 /// for localhost, good from yesterday for a month.
 fn tls() -> (String, rustls::ServerConfig) {
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    maxhq_pq::tls::install();
     let today = jiff::Timestamp::now()
         .to_zoned(jiff::tz::TimeZone::UTC)
         .date();

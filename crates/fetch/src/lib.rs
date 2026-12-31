@@ -24,8 +24,7 @@ const MOST: u64 = 1024 * 1024 * 1024;
 /// A client builder with the downloads' timeouts, which calls itself
 /// `agent`, such as `maxd/1.0.0`.
 pub fn builder(agent: &str) -> reqwest::ClientBuilder {
-    // reqwest is built without a TLS crypto provider of its own.
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    maxhq_pq::tls::install();
     reqwest::Client::builder()
         .connect_timeout(STALL)
         .read_timeout(STALL)

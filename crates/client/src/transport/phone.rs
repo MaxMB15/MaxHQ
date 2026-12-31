@@ -21,10 +21,10 @@ use maxhq_protocol::phones::PhoneBookEntry;
 use russh::client::{self, Handle, Msg};
 use russh::keys::ssh_key::private::Ed25519Keypair;
 use russh::keys::{PrivateKey, PrivateKeyWithHashAlg, PublicKey, PublicKeyOrCertificate};
-use russh::{Channel, Disconnect};
+use russh::{Channel, Disconnect, Names};
 use tokio::task::JoinHandle;
 
-use super::channel::{self, ssh_failure, REASONS};
+use super::channel::{self, ssh_failure, Agreed, REASONS};
 use super::reach::{self, Connect, Io, Logins, STAGGER};
 use super::{Conn, DialError, Rest, Transport, LOGIN_TIMEOUT, PROXY_COMMAND};
 use crate::ssh_config::SshConfig;
@@ -122,7 +122,12 @@ impl PhoneSsh {
         pin: PublicKey,
     ) -> Result<Conn, DialError> {
         let config = Arc::new(client::Config::default());
-        let mut handle = client::connect_stream(config, stream, Pinned { pin })
+        let agreed = Agreed::default();
+        let pinned = Pinned {
+            pin,
+            agreed: agreed.clone(),
+        };
+        let mut handle = client::connect_stream(config, stream, pinned)
             .await
             .map_err(|err| ssh_failure(&err))?;
         let key = PrivateKeyWithHashAlg::new(Arc::clone(&self.key), None);
@@ -143,7 +148,7 @@ impl PhoneSsh {
             .exec(true, PROXY_COMMAND)
             .await
             .map_err(|err| ssh_failure(&err))?;
-        Ok(piped(handle, channel))
+        Ok(piped(handle, channel, agreed.post_quantum()))
     }
 }
 
@@ -183,6 +188,7 @@ impl Transport for PhoneSsh {
 /// Accepts only the pinned host key.
 struct Pinned {
     pin: PublicKey,
+    agreed: Agreed,
 }
 
 impl client::Handler for Pinned {
@@ -195,17 +201,28 @@ impl client::Handler for Pinned {
         Ok(matches!(key, PublicKeyOrCertificate::PublicKey { key, .. }
             if key.key_data() == self.pin.key_data()))
     }
+
+    async fn kex_done(
+        &mut self,
+        _shared_secret: Option<&[u8]>,
+        names: &Names,
+        _session: &mut client::Session,
+    ) -> Result<(), Self::Error> {
+        self.agreed.note(names);
+        Ok(())
+    }
 }
 
 /// The channel as a stream: its data for the link, its stderr for the
 /// tail, and the session kept open until the stream drops.
-fn piped(handle: Handle<Pinned>, channel: Channel<Msg>) -> Conn {
+fn piped(handle: Handle<Pinned>, channel: Channel<Msg>, post_quantum: Option<bool>) -> Conn {
     let piped = channel::pipe(channel);
     Conn {
         reader: piped.reader,
         writer: piped.writer,
         rest: Rest {
             stderr: Some(piped.stderr),
+            post_quantum,
             _keep: Some(Box::new(Session {
                 handle: Some(handle),
                 pump: piped.pump,

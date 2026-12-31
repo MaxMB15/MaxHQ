@@ -144,7 +144,10 @@ describe("the question whether MaxHQ may count you", () => {
 		expect(within(box).getByRole("link", { name: "Privacy policy" })).toBeInTheDocument();
 		// The message's own words are in Settings alone.
 		expect(box).not.toHaveTextContent(OPEN.message);
-		expect(screen.getByRole("button", { name: "No, not now" })).toHaveFocus();
+		// The dialog moves the focus a moment after it opens.
+		await waitFor(() =>
+			expect(screen.getByRole("button", { name: "No, not now" })).toHaveFocus()
+		);
 	});
 
 	it("waits for the window to have the focus, and for other dialogs and menus", async () => {

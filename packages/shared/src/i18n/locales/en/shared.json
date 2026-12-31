@@ -1,6 +1,9 @@
 {
+	"Encryption": "Encryption",
 	"Linked devices can use this Mac's models_windows": "Linked devices can use this PC's models",
 	"Linked devices can use this Mac's models_linux": "Linked devices can use this computer's models",
+	"Post-quantum": "Post-quantum",
+	"Standard": "Standard",
 	"this Mac_windows": "this PC",
 	"this Mac_linux": "this computer",
 	"This Mac_windows": "This PC",

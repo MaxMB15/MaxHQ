@@ -36,25 +36,28 @@ class PushService : ExpoFirebaseMessagingService() {
       val data = remoteMessage.data
       // A message without a seal isn't maxd's, so it shows as expo would.
       if (data["c"] == null) return super.onMessageReceived(remoteMessage)
-      val key = pushKey()
+      val keys = pushKeys()
       val note =
         try {
-          PushNote.of(data, remoteMessage.messageId ?: UUID.randomUUID().toString(), key)
+          PushNote.of(data, remoteMessage.messageId ?: UUID.randomUUID().toString(), keys)
         } finally {
-          key?.fill(0)
+          keys.clear()
         }
       NotificationsService.receive(context, Notification(request(note), Date(remoteMessage.sentTime)))
     }
 
+    /** The push keys the core keeps. */
+    private fun pushKeys() = PushKeys(pushKey("x25519"), pushKey("xwing"))
+
     /**
-     * The push key the core keeps, or null when there's none or it won't
+     * The key kept under [account], or null when there's none or it won't
      * read, so the push shows its placeholder. The core may not have run
      * in this process yet, so the store is set up here too.
      */
-    private fun pushKey(): ByteArray? =
+    private fun pushKey(account: String): ByteArray? =
       try {
         MaxhqKeys.init(context)
-        MaxhqKeys.load("x25519")?.takeIf { it.size == 32 }
+        MaxhqKeys.load(account)?.takeIf { it.size == 32 }
       } catch (error: Exception) {
         Log.w(TAG, "The push key didn't read.", error)
         null

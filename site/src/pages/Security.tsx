@@ -39,6 +39,7 @@ export const Security = () => {
 		{ id: "ssh", label: "SSH" },
 		{ id: "local-socket", label: t("The local socket") },
 		{ id: "phones", label: t("Phones") },
+		{ id: "encryption", label: t("Encryption") },
 		{ id: "agents", label: t("Agents") },
 		{ id: "secrets", label: t("Secrets") },
 		{ id: "updates", label: t("Signed updates") },
@@ -243,6 +244,50 @@ export const Security = () => {
 						]}
 					/>
 					<GuideLink href={guideUrl(site, "phones")} label={t("Phones in the guide")} />
+				</section>
+
+				<section id="encryption" aria-labelledby="encryption-title" className="stack">
+					<SectionHead
+						id="encryption-title"
+						icon={<LockIcon />}
+						eyebrow={t("Encryption")}
+						title={t("A recording made today stays closed later")}
+						size={SECTION}
+					>
+						<p className="lede">
+							{t(
+								"Someone could record a connection now and open it with a quantum computer years from now. So MaxHQ agrees on its keys with ML-KEM-768 and X25519 together, and a recording stays closed while either one holds."
+							)}
+						</p>
+					</SectionHead>
+					<Cards
+						items={[
+							{
+								title: t("Connections"),
+								body: t(
+									"A device's network access, HTTPS and MaxHQ's SSH do this by default where the other end can. A device needs OpenSSH 9.0 or later, or 9.9 for a phone or a Windows PC. Other programs' ssh on a Mac, such as an editor's, keeps Apple's order, which starts with a classical exchange."
+								),
+							},
+							{
+								title: t("Pushes"),
+								body: t(
+									"What a push says passes through Apple or Google, so it's sealed the same way, to an Android phone and to an iPhone on iOS 26 or later."
+								),
+							},
+							{
+								title: t("Older versions"),
+								body: t(
+									"An end that lacks ML-KEM gets X25519 alone, as an older iPhone's pushes do. The card on a device's connection dot says Post-quantum or Standard when MaxHQ can tell."
+								),
+							},
+							{
+								title: t("Signatures come later"),
+								body: t(
+									"Updates, app keys and SSH keys still use Ed25519 signatures. Nobody can break those after the fact, so they change once the tools that check them can."
+								),
+							},
+						]}
+					/>
 				</section>
 
 				<section id="agents" aria-labelledby="agents-title" className="stack">

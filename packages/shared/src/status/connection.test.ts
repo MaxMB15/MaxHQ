@@ -117,6 +117,17 @@ describe("device connection", () => {
 		expect(route(ssh)).toBe("SSH as max@devbox");
 	});
 
+	it("says how the keys were agreed when the client can tell", () => {
+		const exchange = (post_quantum?: boolean | null) =>
+			deviceConnection({ link: link({ id: "devbox", post_quantum }) }, NOW).card.facts?.find(
+				(f) => f.label === "Encryption"
+			)?.value;
+		expect(exchange(true)).toBe("Post-quantum");
+		expect(exchange(false)).toBe("Standard");
+		expect(exchange(null)).toBeUndefined();
+		expect(exchange()).toBeUndefined();
+	});
+
 	it("says which try it is at any count", () => {
 		const body = (attempt: number) =>
 			deviceConnection(

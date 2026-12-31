@@ -35,7 +35,7 @@ use super::{ssh_reason, RUN_TIMEOUT};
 use crate::pinned::PinnedSsh;
 use crate::setup::Output;
 use crate::ssh_config::{self, is_safe_destination, split_hop, SshConfig};
-use crate::transport::channel::{self, ssh_failure, REASONS};
+use crate::transport::channel::{self, ssh_failure, Agreed, REASONS};
 use crate::transport::reach::{self, Connect, Io};
 use crate::transport::{Conn, DialError, Rest, CONNECT_TIMEOUT, LOGIN_TIMEOUT};
 #[cfg(test)]
@@ -140,6 +140,7 @@ impl Masters {
             writer: piped.writer,
             rest: Rest {
                 stderr: Some(piped.stderr),
+                post_quantum: login.agreed.post_quantum(),
                 _keep: Some(Box::new(Open {
                     pump: piped.pump,
                     closer: Some(piped.closer),
@@ -253,13 +254,15 @@ impl Masters {
                     (stream, Carrier::Command(conn.rest))
                 }
             };
-            let handle = match tokio::time::timeout(LOGIN_TIMEOUT, log_in(stream, &plan)).await {
-                Ok(Ok(handle)) => handle,
+            let logged_in = tokio::time::timeout(LOGIN_TIMEOUT, log_in(stream, &plan)).await;
+            let (handle, agreed) = match logged_in {
+                Ok(Ok(login)) => login,
                 Ok(Err(err)) => return Err(own(carrier.explain(err).await)),
                 Err(_) => return Err(own(DialError::refused("SSH login didn't finish"))),
             };
             let login = Arc::new(Login {
                 handle: Some(handle),
+                agreed,
                 used: Mutex::new(Instant::now()),
                 _carrier: carrier.keep(),
             });
@@ -355,6 +358,8 @@ fn reap(logins: Weak<Mutex<HashMap<String, Arc<Login>>>>, host: String, login: W
 struct Login {
     /// Only `None` while it drops.
     handle: Option<Handle<Checker>>,
+    /// How its keys were agreed.
+    agreed: Agreed,
     /// When a channel on it last closed.
     used: Mutex<Instant>,
     /// What carries its connection, such as the jump host's login or the
@@ -796,7 +801,7 @@ fn fill(text: &str, token: impl Fn(char) -> Option<String>) -> Option<String> {
 }
 
 /// Logs in over `stream` as `plan` says.
-async fn log_in(stream: Box<dyn Io>, plan: &Plan) -> Result<Handle<Checker>, DialError> {
+async fn log_in(stream: Box<dyn Io>, plan: &Plan) -> Result<(Handle<Checker>, Agreed), DialError> {
     let keys = HostKeys::read(plan)?;
     let config = Arc::new(client::Config {
         preferred: Preferred {
@@ -810,6 +815,7 @@ async fn log_in(stream: Box<dyn Io>, plan: &Plan) -> Result<Handle<Checker>, Dia
         ..client::Config::default()
     });
     let verdict = Arc::new(Mutex::new(None));
+    let agreed = Agreed::default();
     let checker = Checker {
         keys,
         policy: plan.policy,
@@ -819,6 +825,7 @@ async fn log_in(stream: Box<dyn Io>, plan: &Plan) -> Result<Handle<Checker>, Dia
             .first()
             .map(|file| (file.clone(), plan.name.clone())),
         verdict: Arc::clone(&verdict),
+        agreed: agreed.clone(),
     };
     let mut handle = match client::connect_stream(config, stream, checker).await {
         Ok(handle) => handle,
@@ -831,7 +838,7 @@ async fn log_in(stream: Box<dyn Io>, plan: &Plan) -> Result<Handle<Checker>, Dia
         }
     };
     sign_in(&mut handle, plan).await?;
-    Ok(handle)
+    Ok((handle, agreed))
 }
 
 #[cfg(test)]

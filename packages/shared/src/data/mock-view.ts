@@ -185,6 +185,7 @@ const links = (now: Timestamp): DeviceLink[] => [
 			{ route: { type: "ssh", host: "dev@devbox.lan" }, last_good_here: false },
 		],
 		protocol: PROTOCOL_VERSION,
+		post_quantum: true,
 	},
 ];
 

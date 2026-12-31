@@ -30,6 +30,15 @@ JNI_OnLoad(JavaVM *vm, void *) {
     return maxhq_mobile_on_load(vm);
 }
 
+// Opens a push sealed to the phone's X-Wing key, for MaxhqSeal.
+extern "C" jbyteArray maxhq_mobile_open_push(JNIEnv *env, jclass type, jbyteArray seed, jbyteArray sealed);
+
+extern "C"
+JNIEXPORT jbyteArray JNICALL
+Java_dev_maxhq_core_MaxhqSeal_nativeOpenPush(JNIEnv *env, jclass type, jbyteArray seed, jbyteArray sealed) {
+    return maxhq_mobile_open_push(env, type, seed, sealed);
+}
+
 // Installer coming from MaxhqCoreModule
 extern "C"
 JNIEXPORT jboolean JNICALL

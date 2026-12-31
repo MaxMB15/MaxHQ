@@ -241,6 +241,11 @@ impl PhoneWs {
                 authority(&login.route.host, login.route.port)
             );
             let stream = self.tls(&login.route).await?;
+            let post_quantum = stream
+                .get_ref()
+                .1
+                .negotiated_key_exchange_group()
+                .map(|group| maxhq_pq::tls::is_post_quantum(group.name()));
             // Signed once the device answers, so a dead route costs no proof.
             let extra = (login.headers)("GET", url.clone())
                 .await
@@ -259,7 +264,9 @@ impl PhoneWs {
                 tokio_tungstenite::client_async_with_config(request, stream, Some(limits))
                     .await
                     .map_err(|err| upgrade_failure(&err, &login.ended))?;
-            Ok(conn(socket))
+            let mut conn = conn(socket);
+            conn.rest.post_quantum = post_quantum;
+            Ok(conn)
         };
         match tokio::time::timeout(LOGIN_TIMEOUT, opening).await {
             Ok(conn) => conn,
@@ -338,7 +345,7 @@ fn read_pin(pin: &str) -> Option<[u8; 32]> {
 fn pinned_config(pin: &str) -> Result<Arc<ClientConfig>, DialError> {
     let sha256 = read_pin(pin)
         .ok_or_else(|| DialError::refused("the device's certificate pin doesn't read"))?;
-    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let provider = Arc::new(maxhq_pq::tls::provider());
     let pin = Pin {
         sha256,
         algorithms: provider.signature_verification_algorithms,

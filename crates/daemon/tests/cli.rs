@@ -478,6 +478,7 @@ fn the_app_s_view_keeps_all_a_real_maxd_reports() {
             capabilities: None,
             protocol: None,
             protocol_mismatch: None,
+            post_quantum: None,
             waiting: Vec::new(),
             claim: None,
         })),

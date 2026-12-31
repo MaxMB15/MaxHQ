@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Max Boksem
 
 //! Where the apps keep their secret keys. The phone keeps an ed25519 seed
-//! for SSH, an X25519 private key that devices seal pushes to and each
+//! for SSH, the private keys that devices seal pushes to and each
 //! device's token for network access, in its Keychain, on this phone only,
 //! readable after the first unlock so it can reconnect in the background and
 //! its notification extension can open a push. The Mac keeps its app key,
@@ -24,6 +24,9 @@ pub enum Key {
     Ssh,
     /// The X25519 private key devices seal the phone's pushes to.
     Push,
+    /// The X-Wing seed devices seal the phone's pushes to, X25519 and
+    /// ML-KEM-768 in one.
+    PushHybrid,
     /// A device's token for the phone's network access.
     Token(DeviceId),
     /// The ed25519 seed the Mac app proves itself to each `maxd` with,
@@ -39,6 +42,7 @@ impl Key {
         match self {
             Key::Ssh => "ssh-ed25519".to_owned(),
             Key::Push => "x25519".to_owned(),
+            Key::PushHybrid => "xwing".to_owned(),
             Key::Token(device) => format!("token-{device}"),
             Key::App => "ed25519".to_owned(),
         }
@@ -50,14 +54,14 @@ impl Key {
     pub fn service(self) -> &'static str {
         match self {
             Key::App => "maxhq.app-key",
-            Key::Ssh | Key::Push | Key::Token(_) => "maxhq.phone-key",
+            Key::Ssh | Key::Push | Key::PushHybrid | Key::Token(_) => "maxhq.phone-key",
         }
     }
 
     /// What the key is, for an error.
     pub fn what(self) -> &'static str {
         match self {
-            Key::Ssh | Key::Push => "the phone's key",
+            Key::Ssh | Key::Push | Key::PushHybrid => "the phone's key",
             Key::Token(_) => "a device's token",
             Key::App => concat!(maxhq_core::this_device!(), "'s app key"),
         }
@@ -224,13 +228,14 @@ mod tests {
     }
 
     /// The Keychain items and Android files keep these names, and the
-    /// Android push service reads the push key by its name, so they can't
-    /// change.
+    /// notification extension and push service read the push keys by theirs,
+    /// so they can't change.
     #[test]
     fn each_key_keeps_its_account_name() {
         let device = DeviceId::derive("devbox");
         assert_eq!(Key::Ssh.account(), "ssh-ed25519");
         assert_eq!(Key::Push.account(), "x25519");
+        assert_eq!(Key::PushHybrid.account(), "xwing");
         assert_eq!(Key::App.account(), "ed25519");
         assert_eq!(Key::Token(device).account(), format!("token-{device}"));
         let token = Key::Token(device).account();

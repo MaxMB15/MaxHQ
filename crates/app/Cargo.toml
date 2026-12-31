@@ -30,6 +30,7 @@ maxhq-client.workspace = true
 maxhq-core.workspace = true
 # The display hold, which on Linux asks the screen saver and logind over D-Bus.
 maxhq-os = { workspace = true, features = ["display"] }
+maxhq-pq.workspace = true
 maxhq-protocol.workspace = true
 qrcodegen = { workspace = true, optional = true }
 rusqlite.workspace = true

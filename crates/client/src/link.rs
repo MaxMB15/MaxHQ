@@ -1125,6 +1125,7 @@ impl Task {
         // connection.
         self.tunnel.connected(wire, capabilities);
         self.forwards.link_up();
+        self.link.post_quantum = wire.rest.post_quantum;
         self.connected(hello).await;
         // The outbox opens before the book is read, so a request the handle
         // adds meanwhile goes out once or twice, never not at all. Pages of

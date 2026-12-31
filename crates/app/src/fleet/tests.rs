@@ -909,6 +909,7 @@ fn a_device_can_t_report_another_device_s_build() {
             capabilities: None,
             protocol: None,
             protocol_mismatch: None,
+            post_quantum: None,
             waiting: Vec::new(),
             claim: None,
         }))

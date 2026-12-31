@@ -7924,6 +7924,12 @@ export type DeviceLink = {
 	 */
 	protocol_mismatch?: ProtocolRange | null,
 	/**
+	 *  Whether the last connection agreed on its keys in a way a quantum
+	 *  computer couldn't undo from a recording. Unset when the client can't
+	 *  tell, as with an OpenSSH that doesn't say, and for this machine.
+	 */
+	post_quantum?: boolean | null,
+	/**
 	 *  The agents with inbox changes waiting in the app's outbox to go out
 	 *  through this link, in ID order. The client leaves it empty, and the
 	 *  app's view fills it in.
@@ -15333,6 +15339,14 @@ export type PushToken = {
 	 *  was a choice is an APNs one.
 	 */
 	service?: PushService,
+	/**
+	 *  The phone's X-Wing key, X25519 and ML-KEM-768 in one, as base64 of
+	 *  its 1,216 bytes. A device that reads it seals pushes to it in place
+	 *  of the X25519 key from pairing, so nobody who kept one can open it
+	 *  with a quantum computer later. A phone that can't open such a push
+	 *  leaves it out.
+	 */
+	hybrid_public?: string | null,
 };
 
 /**  A QR code as an SVG path, one unit a module, with no margin. */

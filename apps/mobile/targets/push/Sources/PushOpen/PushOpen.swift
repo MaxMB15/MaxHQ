@@ -73,15 +73,61 @@ struct PushMessage: Codable, Equatable {
 
 enum PushOpenError: Error {
     case malformed
+    /// It's sealed to a key this phone doesn't have, or can't use.
+    case noKey
 }
 
-/// Opens what maxd seals: X25519 with a fresh key, HKDF-SHA256 salted with
-/// both public keys, then ChaCha20-Poly1305. The sealed text is base64 of
-/// the fresh public key, the nonce, the ciphertext and the tag.
+/// The private keys a push may be sealed to, each 32 bytes.
+struct PushKeys {
+    /// The key the phone paired with.
+    let x25519: Data?
+    /// The X-Wing seed, which the app makes on iOS 26 and later.
+    let xwing: Data?
+}
+
+/// Opens what maxd seals. Text that starts with `hybrid` is sealed to the
+/// phone's X-Wing key, which holds against a quantum computer; the rest is
+/// sealed to its X25519 key, by a maxd or for a phone without the other.
 enum PushOpen {
     static let info = Data("maxhq push 1".utf8)
+    static let hybrid = "2."
+    static let hybridInfo = Data("maxhq push 2".utf8)
+    /// The length of X-Wing's encapsulated key, which starts the bytes.
+    static let encapsulated = 1120
 
-    static func open(_ sealed: String, key: Data) throws -> Data {
+    static func open(_ sealed: String, keys: PushKeys) throws -> Data {
+        if sealed.hasPrefix(hybrid) {
+            guard #available(iOS 26, macOS 26, *), let key = keys.xwing else {
+                throw PushOpenError.noKey
+            }
+            return try openHybrid(String(sealed.dropFirst(hybrid.count)), key: key)
+        }
+        guard let key = keys.x25519 else { throw PushOpenError.noKey }
+        return try open(sealed, key: key)
+    }
+
+    /// HPKE (RFC 9180) with X-Wing, HKDF-SHA256 and ChaCha20-Poly1305: base64
+    /// of the encapsulated key, the ciphertext and the tag.
+    @available(iOS 26, macOS 26, *)
+    private static func openHybrid(_ sealed: String, key: Data) throws -> Data {
+        guard let bytes = Data(base64Encoded: sealed), bytes.count > encapsulated + 16 else {
+            throw PushOpenError.malformed
+        }
+        var recipient = try HPKE.Recipient(
+            privateKey: XWingMLKEM768X25519.PrivateKey(seedRepresentation: key, publicKey: nil),
+            ciphersuite: HPKE.Ciphersuite(
+                kem: .XWingMLKEM768X25519, kdf: .HKDF_SHA256, aead: .chaChaPoly
+            ),
+            info: hybridInfo,
+            encapsulatedKey: Data(bytes.prefix(encapsulated))
+        )
+        return try recipient.open(Data(bytes.dropFirst(encapsulated)))
+    }
+
+    /// X25519 with a fresh key, HKDF-SHA256 salted with both public keys,
+    /// then ChaCha20-Poly1305: base64 of the fresh public key, the nonce, the
+    /// ciphertext and the tag.
+    private static func open(_ sealed: String, key: Data) throws -> Data {
         guard let bytes = Data(base64Encoded: sealed), bytes.count > 32 + 12 + 16 else {
             throw PushOpenError.malformed
         }
@@ -99,7 +145,7 @@ enum PushOpen {
         return try ChaChaPoly.open(box, using: symmetric)
     }
 
-    static func message(_ sealed: String, key: Data) throws -> PushMessage {
-        try JSONDecoder().decode(PushMessage.self, from: open(sealed, key: key))
+    static func message(_ sealed: String, keys: PushKeys) throws -> PushMessage {
+        try JSONDecoder().decode(PushMessage.self, from: open(sealed, keys: keys))
     }
 }

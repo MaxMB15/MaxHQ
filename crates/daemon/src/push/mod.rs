@@ -30,10 +30,11 @@
 //! [`announce_urgent`], time-sensitive, once, with no reminder.
 //!
 //! A push says only "An agent needs you" in the clear. The rest is sealed
-//! to the phone's push key, as [`seal`] lays out. Each token names the
-//! service that delivers it: APNs for an iPhone, FCM for an Android phone.
-//! Only the transport differs; the rules, the sealed part and its fit are
-//! the same. A token the service calls gone is dropped.
+//! to the phone's push key, or to its post-quantum one once it sent that, as
+//! [`seal`] lays out. Each token names the service that delivers it: APNs
+//! for an iPhone, FCM for an Android phone. Only the transport differs; the
+//! rules, the sealed part and its fit are the same. A token the service
+//! calls gone is dropped.
 
 mod apns;
 mod fcm;
@@ -91,6 +92,8 @@ const BODY: &str = "An agent needs you";
 /// The most the sealed part takes before base64, which keeps the whole
 /// push well under APNs's 4 KB, and FCM's 4 KB of data.
 const SEALED_MAX: usize = 2_400;
+/// The same for a post-quantum seal, whose key takes 1,088 bytes more.
+const HYBRID_MAX: usize = 1_600;
 /// The longest title and subtitle, in bytes, before the fit.
 const LINE_MAX: usize = 200;
 /// The most options a push carries.
@@ -343,7 +346,7 @@ impl Push {
         };
         let pushed = Pushed {
             kind,
-            plaintext: message.fit(),
+            message,
             thread: about,
             prompt: None,
             category: urgent,
@@ -391,15 +394,14 @@ impl Push {
                 debug!(%phone, service = name(token.service), "no key for the phone's service, so no push");
                 continue;
             }
-            let Some(public) = key(phone) else {
+            let Some(paired) = key(phone) else {
                 debug!(%phone, "no push key for the phone, so no push");
                 continue;
             };
-            let Ok(sealed) = seal::seal(&public, &pushed.plaintext) else {
+            let Some(sealed) = sealed(&token, paired, &pushed.message) else {
                 warn!(%phone, "couldn't seal a push");
                 continue;
             };
-            let sealed = STANDARD.encode(sealed);
             let collapse = pushed.collapse.clone();
             let via = match (token.service, &apns, &firebase) {
                 (PushService::Apns, Some(key), _) => Via::Apns {
@@ -436,7 +438,7 @@ impl Push {
 /// What one alert or notice pushes, before it's sealed to each phone.
 struct Pushed {
     kind: PushKind,
-    plaintext: Vec<u8>,
+    message: Message,
     /// The agent's ID, or what stands for it, to group by.
     thread: String,
     prompt: Option<AttentionId>,
@@ -810,7 +812,7 @@ impl Watch {
             .is_some_and(|mark| mark.ask.need == ActionNeed::Optional);
         let pushed = Pushed {
             kind,
-            plaintext: message.fit(),
+            message,
             thread: agent.to_string(),
             prompt,
             category,
@@ -862,8 +864,22 @@ fn phone_key(phone: Option<&Entity>) -> Option<[u8; seal::KEY_LEN]> {
     STANDARD.decode(&phone.push_public).ok()?.try_into().ok()
 }
 
+/// `message` cut to fit and sealed to the X-Wing key the phone sent with its
+/// token, or else to the X25519 key it `paired` with. A phone that sent the
+/// first never gets the weaker seal.
+fn sealed(token: &PushToken, paired: [u8; seal::KEY_LEN], message: &Message) -> Option<String> {
+    let message = message.clone();
+    match &token.hybrid_public {
+        Some(key) => seal::seal_hybrid(&seal::read_hybrid(key)?, &message.fit(HYBRID_MAX)),
+        None => {
+            let sealed = seal::seal(&paired, &message.fit(SEALED_MAX)).ok()?;
+            Some(STANDARD.encode(sealed))
+        }
+    }
+}
+
 /// What the sealed part holds.
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 struct Message {
     title: String,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -884,7 +900,7 @@ struct Message {
 /// What a phone needs to answer an action from its push: whether the agent
 /// waits for it, its fallback, and the value it asks for. A secret's field
 /// is never in a push, so its kind only says to open the app.
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 struct SealedAction {
     need: ActionNeed,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -927,16 +943,17 @@ fn action_category(event: &AttentionEvent) -> &'static str {
 }
 
 impl Message {
-    /// The JSON, shortened until it fits: the body first, then the
-    /// options, the subtitle and the title.
-    fn fit(mut self) -> Vec<u8> {
+    /// The JSON, shortened until it's at most `max` bytes: the body first,
+    /// then the options, the subtitle and the title.
+    fn fit(mut self, max: usize) -> Vec<u8> {
         loop {
             let json = serde_json::to_vec(&self).unwrap_or_default();
-            if json.len() <= SEALED_MAX {
+            let over = json.len().saturating_sub(max);
+            if over == 0 {
                 return json;
             }
             if !self.body.is_empty() {
-                self.body = clip(&self.body, self.body.len() / 2);
+                self.body = shorten(&self.body, over);
             } else if !self.options.is_empty() {
                 self.options.clear();
             } else if self
@@ -1042,10 +1059,30 @@ fn clip(text: &str, max: usize) -> String {
     text[..end].to_owned()
 }
 
+/// `text` without as much of its end as takes `over` bytes off its JSON,
+/// where a quote or a line break takes two and other control characters six.
+fn shorten(text: &str, over: usize) -> String {
+    let mut gone = 0;
+    let end = text.char_indices().rev().find_map(|(at, c)| {
+        gone += match c {
+            '"' | '\\' | '\n' | '\r' | '\t' | '\u{8}' | '\u{c}' => 2,
+            '\0'..='\u{1f}' => 6,
+            _ => c.len_utf8(),
+        };
+        (gone >= over).then_some(at)
+    });
+    text[..end.unwrap_or(0)].to_owned()
+}
+
 /// Why `push` isn't a token its service delivers to, if it isn't: an
 /// APNs device token is hex, an FCM registration token is letters,
 /// digits, `_`, `:` and `-`. Neither names the token.
 fn check(push: &PushToken) -> Result<(), &'static str> {
+    if let Some(key) = &push.hybrid_public
+        && seal::read_hybrid(key).is_none()
+    {
+        return Err("The phone's push key isn't an X-Wing key.");
+    }
     let token = push.token.expose();
     let topic = &push.topic;
     match push.service {

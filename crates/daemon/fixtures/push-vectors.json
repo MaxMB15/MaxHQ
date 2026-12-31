@@ -1,5 +1,5 @@
 {
-  "about": "Push encryption test vectors with made-up keys. maxd seals with these and checks the result; the phone's extension opens them.",
+  "about": "Push encryption test vectors with made-up keys. maxd seals with these and checks the result; the phone's extension and push service open them.",
   "steps": [
     "shared = X25519(fresh_private, phone_public)",
     "key = HKDF-SHA256(ikm: shared, salt: fresh_public || phone_public, info, 32 bytes)",
@@ -17,5 +17,20 @@
       "plaintext": "{\"title\":\"Fix the merge\",\"subtitle\":\"maxhq on devbox\",\"body\":\"Run cargo test --workspace?\",\"agent\":\"00000000-0000-4000-8000-000000000001\",\"device\":\"00000000-0000-4000-8000-000000000002\",\"attention\":\"00000000-0000-4000-8000-000000000003\",\"options\":[{\"id\":\"allow\",\"label\":\"Allow\"},{\"id\":\"deny\",\"label\":\"Deny\"}]}",
       "sealed": "ST6C/HRGSlkmiBdiPSBTxeuOLMSpiLT+4XnsawENUx2goaKjpKWmp6ipqquJQW2dTRXZ6bJSq6YMCBdi73TEx4coB7Dyazz/KDSwekwCdPVZivOOAm8We3DnM292o/7u16++4SxQSO2ZToabyMc/fDTfM2gvZ/IBgkGMYB+O1SbASVuu3qceueSP75kQgnKqRdhChI1zBOY/Oxb5ofF4/6aPCKCKw7Pj/QzTMrUMOSh8KRVzRP1qOqBkjrI51xMMZN06wIx4xmmUw86/LbTVGQAeB4F775/Ye4X33cF6TiL3gRstV5EahM31uQwzcoA9phrerERcxL0Tg4ZJo5pWHOkCJRoHSciIQMUIZaQ1X5RUvR/hVhZ1sBijb3JZ6wC9SZx32a6jSy3kW6d6ndmC0bAhZV0HnZ6GZthDHBYlizOYkQJ7wn6b7vxDTo3m8YHktWPdYcBRzsdV1dPDTLPUo2XyHWSMD/tbJvLsKCahHYRL"
     }
-  ]
+  ],
+  "hybrid": {
+    "steps": [
+      "HPKE (RFC 9180) base mode with X-Wing, HKDF-SHA256 and ChaCha20-Poly1305, no associated data",
+      "sealed = \"2.\" || base64(encapsulated key || ciphertext || tag)"
+    ],
+    "info": "maxhq push 2",
+    "vectors": [
+      {
+        "phone_seed": "303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f",
+        "phone_public": "hryBHrB51kRNoxsuycJm1tRk9oTG4LhHD3ELNxwMQ5WgccSSoioTgBO/hbMQxVtKoXdh56mqowWtfCtMLeaRGcGszuIV8mOyLduTHrib9siuEBODKPsZ9lw1ktZrr/By9euIv0FeDBllijwxo3tmtkQH1/kdgQu27NBKCuCHOUgsuseWORJXffECj3xCOzCtDlyG5dF/yIudi6mcLyaHmkmh9DFttXto6xii/EY488gmTCYAKvBZ5cJJfvw9L7xvO1x6D7Muthxx7gosM7hepFrPdbwIBhQXjCwNYOgQT0VI/olw6imLmGKr2Vk5o2DA+PmzcfOcL3KqQJguy0I1IfFphVgR5xgWMYd2YrR5qcGMwKGhATwDZqmjYLFC7+UVfkEUPlRqsOS8OmTJizSSo3BwjumvDHYcpQIgstHJ2KFxq4nJoYWNMpefVBpjI7wzZ4LGXeuhMOYt4qozUdua6mSmwdsGRyWpJnTAUocQBJxMo2c/y+WXrvfJvIJK9lCu46Y9TghftlwPqiSk5XciF9pNToSvPuO7qwdxM6rFRndYRxcF/Gmn4oyeasrOo1JlppCABaao5nKfdzQe8ROgJ+gPa5AOIQSRCErKCpNGWQo7O6i2Wfprd1WQoQWYiZQ1HWjA2ScTNfiXodl21kIBJtCPbnyrMlfBQQeKldU6o4hew9SuNNJJpUVeOeqZmMEG6REcM0F6PtsnVUerEwZuQSibKAqIQaGqfEAr1LmSJusvcIzHHywPYyt8rwcs8SJjuyye6RgOxoO/ctAVlTtIPlbBcdwYkNcqfvB0PuvKc/SeVyxhd9wJJpKZGryEhpJvU5qANHiUEwIOCMHARAcVcvPIrxhkj4E1iXtSPrgjdpWB2PKYZcqhiiFP1+NPxzlj13dabmF4KcmNkJqRmyE6WhcRFvE5O6VYUDPPbBqJ/cRKtiEOJvI0VzRLcDK2c9AxSApynSMesjh03ZrBVIcvN1TOEWN7UCiutlqPuXMkdhW1i6YGV/BElvie0XJ9qBCv/iBynsssEeyNAFg7aGp9OqN1z3tU8/Q6mHYu+mBQGanA7Mm1p5eUOkWDn2mnv6WM7duG20UHORVzEvcCqXSDm/ovtwojp6K7HxS6hnYb/lYd2KqYysVqheygp7l23VMcNTpeEii4S3lHbeR0gwaiYqY3ZUxDDRYOXZAlr4mY8VJPR4uq4iASMouJReyU4VFcTAletXC9jPgcCrPICmwRPchNDoJ3ceJZYTNuwgAvAAAaYEKtmws+7uOPH3jIIHgDx/VMyPQqJTF1w0FpuiKP21cekpavytgrYsGqXoNVphZveEuEcaFMjTipS6d/9Fa/QzoEmgIqlAK9hONqEZpQFuqXp4AzOqMMt9wWjSOygFoUNBxB2vg7IwyeLEOA4Iiv7EOz/FsDMukyLiWenSelyURA6Yw2dkxnfFCKM0CifxgY0vHD1FVNZdSA3NwTsxgDUkuZgGCickV1SYhBYmN3AC2c0aty1FZbftwdDkePL5imgYRyE7o5XwKKcpx+aThF3lwZc6DmiJuTaa8VlCsGIsPzYlsp2pW4+pelv+7EbHF36MKFuWSsmSTWQz7fca9FAy82LOtORi73iWy+h6Spbg==",
+        "plaintext": "{\"title\":\"Fix the merge\",\"subtitle\":\"maxhq on devbox\",\"body\":\"Run cargo test --workspace?\",\"agent\":\"00000000-0000-4000-8000-000000000001\",\"device\":\"00000000-0000-4000-8000-000000000002\",\"attention\":\"00000000-0000-4000-8000-000000000003\",\"options\":[{\"id\":\"allow\",\"label\":\"Allow\"},{\"id\":\"deny\",\"label\":\"Deny\"}]}",
+        "sealed": "2.5KmL42pgCmPT0NWs72f2bXPvbijTJ0C0FqpcWFwlYHn6q+TttxHLoqe6Ly7qua8LOJ5bbm/I3rfJT0lOqJJMqLnUCJu1wvm4IYBhzcEl/1im/ldRSlfnSJ2vM1NzBGeD0qMQb4MuH756+kMSoah3nJhOwfLPD3Ojc2DtA8O74msOnQlrtI9LR2cjAfmOk7jlNMNPkroeuuQZjY+YFSEpsQ2Q69FgArrCCb3qmyehYPcyTuGqzLADUNMEdaugAsHCo6N2rnW09hQz9PGeKjCjodZOYIF00YdMYqzJCdMe1KlV1EHc1crZM4EqYYjzxw+2PbXUezmdgYoZoQVKgcQz7vlqQX3xlNJLFD4viAGuLLn57e8AkjSySfFjakFGkCbMnO83jRn/5go/T9RADk4rBz3S3qVDP0Xy9AuaaPFCpS2D74BBaa3mezQ0cx9AlEsPKxzKjK383zED+ML7D62taAuuzwFrlwUsF48K4+U6yubNVJlMH7Bp9JFAQeU8ZO0jL0g1vzdR21q2+lfDU7cs5CyMq8WQo+xn9d+p1KIFVeVs6sBbyYhpHn0RzAkPBTfrKjblzp6vKpea0gkck2DTzauMeFhBVSfBpc58RlB8d0djEqadixndeMu/7ysnloEWpxYR8KVo1aHdoFrcIfNETwaVVgbP67OECev6hDSLT1gAqLMCSr6HosnxmNaEMuqE7gjYuWANfuUce6nxoe1SCqr3PFoVtqWYrP8YN9NsWycrY1GLo4wnjtX2Sk1x29Xc+QEToJ93k0/Y0Tj8GUSkAh3oidZFkKgIXjQ/MDnOF5oT6X9YF/nXKbWJ1HA3V/E9LQwSy1eO3fviksiJkLR/Q2Cbq96QB+bxO+yao/MvOpLmN+fIkVkSgAl8mxRZXTXFzuWEknpWlubpivBxQ4TaeDU01nd7s0Ca7z5Npq0Jd24at5aiP8xQtL3/BzadK7Ibs1D2lAOu8bsH4Klx9qcQuLU4gRXsp40JzJ2Ui4Zpba5IlsLaWo0EEF9CIXS9fpy39Pan7gNC3WiCjZX6QiBnd3R/LQFAXSpVx9GpmHCp6FY5UMgQ292p9GqaZCXZU9HG8bSaij8YtFp1/70Rp8WRg7TU66yvbeq2CNtZaUb9kjIaH1LOrWvaeTcdyB3IagqZebypNhUbI7/4uf34uTuhMC4cRQTHMkzF+XQ9rKVaA5KhldE64K18XSd/uvhepSQA954KcvuB/FScJHOgjY8ccVkKDWYsxMpV8DSzEtsslqAKXQER9LcSoN3O0opzpUCWp2zq+9f1fcaI2kGk3wuXkU6qwYWtKx0eG76sXq1M12gvCHzI7dka4CWuLUEUv+/Kbj12S088ZFBmcF8qVUxyR1vjc42pu2Pzg47H59j2P4rL0HFnL54UEHM4ohabJW3KXqgZxt071AWIYiJcMXGuzqEchleutTAytJgaEFW8noNV7Sb5MfutW59BwwEpuOun9lAKpxpjrsCTJUQjY+uFJ0z64eLNhjVuj/F4ZWKA1QS2YubJxECNCR2M3xj83JExd5ALr58r/Mg3YFxBXuj7EHB5bD6TWKsI15UPRrgXyFMXZuj6asS5nCfIf4pi7MSpQrWzsoKCQvrbhxjRDfTxpImNK/xyoSEV4JBrbCbx0byc6H+a3aYVNGJmdkkGYyPT/mbuNI5d5f5bcBLQouWOD1QF8eGijHiSFiRVFA+0JNPAO/3n+m8FtdVp8Y/lbhnd7E1ojgPNmWzQATfoc50cphLwSJyx8WAcyQwpubcpw6tqaVeiHV58thIXaxNS/qTRt6c+NXja4zHIETucx3LpS6ZplbcZLMYRfpuezkg0wRW4l7RIzdFWwdwQWoOsthGTZHE4sKFpv/7AzgnZCwsB+Q3M+trGOtfJRPKdo7RZxROyON6FQgkCbQETnB+zn78ICFPJp3o="
+      }
+    ]
+  }
 }
