@@ -526,13 +526,15 @@ impl Manager {
         let saved = self.files_saved.saves.save(cwd, limits);
         let cwd = cwd.to_owned();
         let tx = self.tx.clone();
+        // By the clock a message waits by, so the two agree on what's slow.
+        let clock = self.clock.clone();
+        let from = clock.now();
         tokio::spawn(async move {
-            let from = Instant::now();
             let result = saved.await;
             let _ = tx.send(Input::Saves(Box::new(Later::Saved {
                 asked,
                 cwd,
-                took: from.elapsed(),
+                took: clock.now().duration_since(from),
                 result,
             })));
         });

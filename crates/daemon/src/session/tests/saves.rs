@@ -226,6 +226,26 @@ async fn a_slow_save_thats_in_before_the_turn_runs_a_tool_is_in_time() {
 }
 
 #[tokio::test]
+async fn a_message_after_a_slow_save_goes_at_once() {
+    let mut h = Harness::saving();
+    let (agent, session) = h.start_claude(Some("one")).await;
+    h.begins(session, agent, "one").await;
+    let saves = h.fakes.saves.clone();
+    let stalled = saves.stall().await;
+    h.ends(session, agent).await;
+    // Only the test's clock says that the save was slow, not how long this
+    // computer took for it.
+    h.clock.advance(HOLD + Duration::from_secs(1));
+    drop(stalled);
+    h.both(agent, "one").await;
+
+    let stalled = saves.stall().await;
+    assert_eq!(h.send(agent, "two").await, ActionOutcome::Done);
+    assert_eq!(h.sent(session), ["one", "two"]);
+    drop(stalled);
+}
+
+#[tokio::test]
 async fn messages_keep_their_order_and_a_stop_sends_them_on() {
     let mut h = Harness::saving();
     let (agent, session) = h.start_claude(None).await;
