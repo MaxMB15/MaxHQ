@@ -67,7 +67,7 @@ pub(crate) struct SshConfig {
     /// with the post-quantum ones. Unset when `kex` already does, when you
     /// chose the order, or when this ssh has none to put first.
     pub kex_first: Option<String>,
-    /// Whether this ssh has `LogVerbose` and nothing sets it, as 8.5 and
+    /// Whether this ssh has `LogVerbose` and nothing sets it, as 8.7 and
     /// later print. With it, ssh names the key exchange it agreed on.
     pub free_log_verbose: bool,
 }

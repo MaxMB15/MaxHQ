@@ -117,6 +117,8 @@ struct Shared {
     push_hybrid: OnceLock<Option<String>>,
     /// The push token the devices don't have yet.
     push: Mutex<Option<PushToken>>,
+    /// Whether something already tries again for `push`.
+    push_retries: AtomicBool,
 }
 
 impl Shared {
@@ -233,6 +235,7 @@ impl Core {
             store,
             push_hybrid: OnceLock::new(),
             push: Mutex::new(None),
+            push_retries: AtomicBool::new(false),
         });
         let open = Arc::clone(&shared);
         runtime.spawn(async move { open.app.devices().set_foreground(true).await });
@@ -428,7 +431,7 @@ impl Core {
     /// have, and this tries again.
     pub fn push_token(&self, push: PushToken) {
         *lock(&self.shared.push) = Some(push);
-        if self.shared.give_push_token() {
+        if self.shared.give_push_token() || self.shared.push_retries.swap(true, Ordering::SeqCst) {
             return;
         }
         let shared = Arc::clone(&self.shared);
@@ -436,9 +439,10 @@ impl Core {
             loop {
                 tokio::time::sleep(KEY_RETRY).await;
                 if shared.give_push_token() {
-                    return;
+                    break;
                 }
             }
+            shared.push_retries.store(false, Ordering::SeqCst);
         });
     }
 

@@ -941,6 +941,9 @@ mod tests {
         let core = data.open(store.clone());
         core.push_token(serde_json::from_value(token()).unwrap());
         assert!(core.push_token_waits());
+        // A newer one waits in its place, for the same try.
+        core.push_token(serde_json::from_value(token()).unwrap());
+        assert!(core.push_token_waits());
         store
             .stuck
             .store(false, std::sync::atomic::Ordering::SeqCst);

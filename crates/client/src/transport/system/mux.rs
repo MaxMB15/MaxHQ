@@ -370,13 +370,13 @@ fn known_hosts(config: Option<&SshConfig>) -> &'static str {
 }
 
 /// The key exchange the master at `control` agreed on, from its log, once
-/// [`KEX_LOG`] had it say so. The last one counts, since long connections
-/// agree on new keys now and then.
+/// [`KEX_LOG`] had it say so. The first one counts: it's there before the
+/// server can put words of its own in the log, and what a long connection
+/// agrees on later travels inside it.
 fn post_quantum(control: &Path) -> Option<bool> {
     let log = std::fs::read_to_string(control.with_file_name(LOG)).ok()?;
     let (_, name) = log
         .lines()
-        .rev()
         .filter(|line| line.starts_with("debug1: "))
         .find_map(|line| line.split_once("kex: algorithm: "))?;
     Some(is_post_quantum(name.trim()))
@@ -557,8 +557,9 @@ mod tests {
             said(&line("sntrup761x25519-sha512@openssh.com")),
             Some(true)
         );
-        let both = line("mlkem768x25519-sha256") + &line("curve25519-sha256");
-        assert_eq!(said(&both), Some(false), "the newest keys count");
+        // A signed-in server can have ssh log a line of its choice.
+        let both = line("curve25519-sha256") + &line("mlkem768x25519-sha256");
+        assert_eq!(said(&both), Some(false), "the first keys count");
         let _ = std::fs::remove_dir_all(dir);
     }
 
