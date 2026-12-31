@@ -1084,6 +1084,7 @@ fn pictures_go_to_the_cli_as_staging_left_them() {
         refs: Vec::new(),
         attachments: vec![wide, red_png()],
         mode: SendMode::Queue,
+        named: false,
     });
     let written = only_write(&fx);
     let blocks = written["message"]["content"].as_array().expect("blocks");

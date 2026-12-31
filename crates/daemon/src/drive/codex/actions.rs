@@ -262,6 +262,7 @@ impl CodexServer {
                 refs,
                 attachments,
                 mode,
+                named,
             } => {
                 if let Some(thread) = self.thread_for(agent, key, fx) {
                     let message = Message {
@@ -269,7 +270,7 @@ impl CodexServer {
                         refs,
                         attachments,
                     };
-                    let message = Outgoing::new(message, Some(key), Timestamp::now());
+                    let message = Outgoing::new(message, Some(key), named, Timestamp::now());
                     self.send_message(&thread, message, mode, fx);
                 }
             }
@@ -1230,7 +1231,7 @@ impl CodexServer {
         fx.results.push((key, ActionOutcome::Started { agent }));
         self.replay_kept(&id, fx);
         if let Some(first) = first {
-            let message = Outgoing::new(first, None, Timestamp::now());
+            let message = Outgoing::new(first, None, false, Timestamp::now());
             self.turn_start(&id, message, fx);
         }
     }

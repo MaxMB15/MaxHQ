@@ -500,6 +500,7 @@ impl CodexServer {
                     attachments: Vec::new(),
                 },
                 None,
+                false,
                 now,
             );
             self.send_message(&thread, message, SendMode::Steer, fx);

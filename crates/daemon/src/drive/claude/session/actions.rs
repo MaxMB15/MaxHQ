@@ -21,7 +21,9 @@ use crate::drive::claude::convo;
 use crate::drive::claude::launch::{compact_window, COMPACT_WINDOW};
 use crate::drive::claude::limits;
 use crate::drive::claude::wire::{self, text};
-use crate::drive::{slash, Action, ActionKey, Effects, LoginAuth, PlaceHost, Staged, Write};
+use crate::drive::{
+    message_name, slash, Action, ActionKey, Effects, LoginAuth, PlaceHost, Staged, Write,
+};
 
 /// A request `maxd` sent, waiting for the CLI's reply.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -189,6 +191,7 @@ impl ClaudeSession {
                 refs,
                 attachments,
                 mode,
+                named,
                 ..
             } => {
                 if self.direct.reaches(agent) {
@@ -199,7 +202,8 @@ impl ClaudeSession {
                     fx.results.push((key, outcome));
                     return;
                 }
-                self.send(key, &text, refs, &attachments, mode, fx);
+                let name = message_name(named.then_some(key));
+                self.send(name, &text, refs, &attachments, mode, fx);
                 fx.results.push((key, ActionOutcome::Done));
             }
             Action::CancelQueued { agent, item, .. } => {
@@ -293,7 +297,7 @@ impl ClaudeSession {
     /// instead.
     fn send(
         &mut self,
-        key: IdempotencyKey,
+        uuid: String,
         said: &str,
         refs: Vec<InlineRef>,
         staged: &[Staged],
@@ -301,8 +305,6 @@ impl ClaudeSession {
         fx: &mut Effects,
     ) {
         let at = self.now();
-        // The action's own, so a restarted `maxd` finds it on the timeline.
-        let uuid = key.0.to_string();
         let here = self.place.host == PlaceHost::Local;
         let content = attach::content(said, &refs, staged, self.lead(), here);
         let hold = self.holds(mode);

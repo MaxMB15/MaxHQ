@@ -91,6 +91,7 @@ fn a_fork_is_a_new_agent_once_its_last_turn_is_the_one_asked_for() {
         refs: Vec::new(),
         attachments: Vec::new(),
         mode: SendMode::Queue,
+        named: false,
     });
     let turn = sent(&run.take(), "turn/start").remove(0);
     assert_eq!(turn["params"]["threadId"], COPY);
@@ -161,6 +162,7 @@ fn an_agent_that_goes_back_is_on_the_copy_and_the_old_thread_is_let_go() {
         refs: Vec::new(),
         attachments: Vec::new(),
         mode: SendMode::Queue,
+        named: false,
     });
     let turn = sent(&run.take(), "turn/start").remove(0);
     assert_eq!(turn["params"]["threadId"], COPY);

@@ -193,6 +193,7 @@ fn send_with(key: IdempotencyKey, text: &str, attachments: Vec<Staged>, mode: Se
         refs: Vec::new(),
         attachments,
         mode,
+        named: false,
     }
 }
 

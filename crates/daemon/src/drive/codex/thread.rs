@@ -19,7 +19,7 @@ use serde_json::Value;
 use super::kept::Kept;
 use super::{items, Seen};
 use crate::drive::mcp::Servers;
-use crate::drive::{Message, Place, Staged};
+use crate::drive::{message_name, Message, Place, Staged};
 
 /// The most lines kept for a thread while it resumes.
 pub const BUFFERED: usize = 5000;
@@ -84,10 +84,10 @@ pub struct Outgoing {
 }
 
 impl Outgoing {
-    /// A new message, whose local ID comes from its action's `key`, so a
-    /// restarted `maxd` finds it on the timeline, or a fresh one.
-    pub fn new(message: Message, key: Option<IdempotencyKey>, at: Timestamp) -> Self {
-        let client_id = key.map_or_else(uuid::Uuid::now_v7, |key| key.0).to_string();
+    /// A new message, `named` after its action's `key` or under a name of
+    /// its own.
+    pub fn new(message: Message, key: Option<IdempotencyKey>, named: bool, at: Timestamp) -> Self {
+        let client_id = message_name(key.filter(|_| named));
         Self {
             local: items::local_id(&client_id),
             client_id,

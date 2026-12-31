@@ -1643,6 +1643,7 @@ impl Manager {
                     refs: Vec::new(),
                     attachments: Vec::new(),
                     mode: SendMode::Queue,
+                    named: false,
                 },
             ));
             sent = true;
@@ -1741,6 +1742,8 @@ impl Manager {
                     refs,
                     attachments,
                     mode,
+                    // Its key is new, and it's what a restart looks for.
+                    named: true,
                 },
             ));
             sent = true;

@@ -776,8 +776,6 @@ fn dismissing_a_question_stops_the_turn_and_the_queued_message_goes_next() {
         SendMode::Queue,
     ));
     let queued = only_write(&fx)["uuid"].as_str().expect("a UUID").to_owned();
-    // It's named after its action, so a restarted `maxd` knows it again.
-    assert_eq!(queued, key("later").to_string());
     ask_one(&mut run);
     let event = AttentionId::derive("claude:toolu_ask");
 
@@ -827,6 +825,25 @@ fn dismissing_a_question_stops_the_turn_and_the_queued_message_goes_next() {
             ..
         }
     ));
+}
+
+#[test]
+fn only_a_message_said_to_be_is_named_after_its_key() {
+    // A key can come again after a restart, as one a model makes up, and
+    // Claude Code skips a message whose ID it has seen.
+    let sent_as = |after: bool| {
+        let mut run = mid_turn();
+        let mut action = send("later", lead(), "And then?", SendMode::Queue);
+        if let Action::Send { named, .. } = &mut action {
+            *named = after;
+        }
+        let fx = run.act(action);
+        only_write(&fx)["uuid"].as_str().expect("a UUID").to_owned()
+    };
+    let after = message_name(Some(key("later")));
+    assert_eq!(sent_as(true), after);
+    let (one, other) = (sent_as(false), sent_as(false));
+    assert!(one != after && other != after && one != other);
 }
 
 #[test]

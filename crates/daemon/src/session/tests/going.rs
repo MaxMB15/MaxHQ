@@ -8,6 +8,7 @@
 use maxhq_protocol::switching::{SwitchAsk, SwitchChange};
 
 use super::*;
+use crate::drive::message_name;
 
 /// How long an idle CLI has to show a message it may have, and a bit.
 const SETTLED: Duration = Duration::from_secs(6);
@@ -21,7 +22,7 @@ fn shown(agent: AgentId, id: &str, text: &str, at: Timestamp) -> (AgentId, Timel
 
 /// What Codex calls its copy of the message that went with `key`.
 fn named(key: IdempotencyKey) -> String {
-    format!("codex:local:{key}")
+    format!("codex:local:{}", message_name(Some(key)))
 }
 
 impl Harness {
@@ -111,6 +112,30 @@ async fn a_message_codex_has_but_didnt_answer_goes_once() {
     h.settles().await;
     assert_eq!(h.times("Only once"), 1);
     assert!(h.stored(agent).going.is_empty());
+}
+
+#[tokio::test]
+async fn only_messages_from_the_queue_are_named_after_their_action() {
+    let mut h = Harness::new();
+    let (agent, _, keys) = h.unanswered(&["Only once"]).await;
+    // What the CLI names is what's stored to look for.
+    assert_eq!(h.vendors.named(), keys);
+    assert_eq!(h.stored(agent).going[0].key, keys[0]);
+    // Your own message can come again under its key, and a CLI skips a name
+    // it has seen.
+    let key = IdempotencyKey::generate();
+    h.phone.send(ClientMessage::SendInput {
+        key,
+        agent,
+        input: UserInput {
+            text: "And this".into(),
+            attachments: Vec::new(),
+            refs: Vec::new(),
+        },
+        mode: SendMode::Queue,
+    });
+    h.logged("send And this").await;
+    assert_eq!(h.vendors.named(), keys);
 }
 
 #[tokio::test]
