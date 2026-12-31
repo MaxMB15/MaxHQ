@@ -62,7 +62,6 @@ export const ToolRow = ({
 	open,
 	onToggle,
 	action,
-	below,
 	children,
 }: {
 	icon: ReactNode;
@@ -78,8 +77,6 @@ export const ToolRow = ({
 	onToggle?: () => void;
 	/** A control beside the row, such as a download button. */
 	action?: ReactNode;
-	/** What shows under the row while it's closed, such as a running command's last lines. */
-	below?: ReactNode;
 	/** The details, shown while open. */
 	children?: ReactNode;
 }) => {
@@ -133,7 +130,7 @@ export const ToolRow = ({
 			) : (
 				head
 			)}
-			{expandable && open ? children : below}
+			{expandable && open ? children : null}
 		</div>
 	);
 };

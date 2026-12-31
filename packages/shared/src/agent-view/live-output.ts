@@ -2,9 +2,10 @@
 // Copyright (c) 2026 Max Boksem
 
 // What a running command's row shows of its output, on the desktop and the
-// phone: the last lines, without a click. A click opens all of it, and
-// closing that by hand leaves only the row for as long as the command runs.
-// Once it ended the row is one line again, unless you opened it.
+// phone: the last lines, which come by themselves. The row counts as open
+// then, so a click closes it for as long as the command runs, and the next
+// one opens all of the output. Once the command ended the row is one line
+// again, unless you opened it.
 
 import type { TimelineItem } from "../bindings";
 import { useFold } from "./find-context";
@@ -28,32 +29,41 @@ export const tailOf = (text: string, count: number): string => {
 	return text.slice(Math.max(from, end - MOST), end);
 };
 
-/** Whether a command's row is open, and the output it shows while it runs and isn't. */
+/** What a command's row shows under itself. */
 export const useCommandOutput = (
 	item: Extract<TimelineItem, { kind: "command" }>,
 	lines: number
 ): {
-	/** Whether all of its output shows. */
+	/** Whether anything shows under the row: all of the output, or the last lines so far. */
 	readonly open: boolean;
-	/** Whether find's active match is in it, which opens it too. */
+	/** Whether find's active match is in the output, which opens all of it. */
 	readonly held: boolean;
 	readonly running: boolean;
-	/** Its last lines so far, or null while there's nothing to show. */
+	/** The last lines so far, or null when that isn't what shows. */
 	readonly live: string | null;
+	/** Whether there's more than those lines. */
+	readonly more: boolean;
+	/** What a click on the row does: closes what shows, or opens all of the output. */
 	readonly toggle: () => void;
+	/** Opens all of the output in place of its last lines. */
+	readonly showAll: () => void;
 } => {
-	const [open, setOpen, held] = useFold(`open:${item.id}`, item.id);
+	const [all, setAll, held] = useFold(`open:${item.id}`, item.id);
 	const [follows, setFollows] = useKept(`live:${item.id}`, true);
 	const running = isOpen(item.status) && item.status !== "waiting";
-	const tail = running && follows && !open ? tailOf(item.output, lines) : "";
+	const tail = running && follows && !all ? tailOf(item.output, lines) : "";
+	const live = tail.trim() === "" ? null : tail;
+	const open = all || live !== null;
 	return {
 		open,
 		held,
 		running,
-		live: tail.trim() === "" ? null : tail,
+		live,
+		more: live !== null && live.length < item.output.trimEnd().length,
 		toggle: () => {
 			if (open) setFollows(false);
-			setOpen(!open);
+			setAll(!open);
 		},
+		showAll: () => setAll(true),
 	};
 };
