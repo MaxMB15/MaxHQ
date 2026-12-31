@@ -1,6 +1,9 @@
 {
+	"Encryption": "Cifrado",
 	"Linked devices can use this Mac's models_windows": "Los dispositivos vinculados pueden usar los modelos de este PC",
 	"Linked devices can use this Mac's models_linux": "Los dispositivos vinculados pueden usar los modelos de este equipo",
+	"Post-quantum": "Poscuántico",
+	"Standard": "Estándar",
 	"this Mac_windows": "este PC",
 	"this Mac_linux": "este equipo",
 	"This Mac_windows": "Este PC",

@@ -938,6 +938,18 @@ mod tests {
             Ok(matches!(key, PublicKeyOrCertificate::PublicKey { key, .. }
                 if key.key_data() == self.host_key.key_data()))
         }
+
+        /// Every session here agrees on its keys with ML-KEM too, as an
+        /// editor's OpenSSH does.
+        async fn kex_done(
+            &mut self,
+            _shared_secret: Option<&[u8]>,
+            names: &russh::Names,
+            _session: &mut client::Session,
+        ) -> Result<(), Self::Error> {
+            assert_eq!(names.kex, russh::kex::MLKEM768X25519_SHA256);
+            Ok(())
+        }
     }
 
     /// A server whose processes run as this test's own user in `work`,
@@ -956,10 +968,14 @@ mod tests {
 
     /// A client session over an in-memory pipe to `ssh`.
     async fn connect(ssh: &Ssh) -> client::Handle<Client> {
+        connect_with(ssh, client::Config::default()).await
+    }
+
+    async fn connect_with(ssh: &Ssh, config: client::Config) -> client::Handle<Client> {
         let (ours, theirs) = tokio::io::duplex(PIPE);
         ssh.session(theirs);
         let host_key = PublicKey::from_openssh(ssh.host_key()).unwrap();
-        let config = Arc::new(client::Config::default());
+        let config = Arc::new(config);
         client::connect_stream(config, ours, Client { host_key })
             .await
             .unwrap()
@@ -980,6 +996,27 @@ mod tests {
         let mut session = connect(ssh).await;
         assert!(log_in(&mut session, AGENT, key).await);
         session
+    }
+
+    /// An editor's ssh on a Mac puts a classical exchange first, as Apple
+    /// has it. The server hasn't that one, so they still agree on ML-KEM,
+    /// which [`Client`] checks.
+    #[tokio::test]
+    async fn a_macs_own_order_still_ends_in_a_post_quantum_exchange() {
+        let dir = TempDir::new();
+        let key = new_key().unwrap();
+        let ssh = server(dir.path(), &key);
+        let mut kex = vec![russh::kex::ECDH_SHA2_NISTP256];
+        kex.extend_from_slice(&russh::Preferred::DEFAULT.kex);
+        let config = client::Config {
+            preferred: russh::Preferred {
+                kex: kex.into(),
+                ..russh::Preferred::DEFAULT
+            },
+            ..client::Config::default()
+        };
+        let mut session = connect_with(&ssh, config).await;
+        assert!(log_in(&mut session, AGENT, &key).await);
     }
 
     /// What a channel printed, what it printed on stderr, and its exit

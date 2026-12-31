@@ -16,6 +16,7 @@ use hyper::server::conn::http2;
 use hyper::service::service_fn;
 use hyper::{Response, StatusCode};
 use hyper_util::rt::{TokioExecutor, TokioIo};
+use maxhq_pq::seal::PUSH_INFO;
 use maxhq_protocol::actions::{ActionAsk, ActionClock, ActionMark};
 use maxhq_protocol::attention::{AttentionEvent, AttentionKind, AttentionOption};
 use maxhq_protocol::ids::{AgentId, AttentionId, DeviceId, PhoneId, WorkspaceId};
@@ -32,7 +33,7 @@ use serde_json::Value;
 use tokio::net::TcpListener;
 use tokio::sync::mpsc;
 
-use super::seal::{open, public};
+use super::seal::{open, public, HYBRID};
 use super::*;
 use crate::secrets::apns::test_p8;
 use crate::secrets::fcm::test_pem;
@@ -174,6 +175,7 @@ fn token(hex: &str, kinds: &[PushKind]) -> PushToken {
         environment: PushEnvironment::Sandbox,
         kinds: kinds.to_vec(),
         service: PushService::Apns,
+        hybrid_public: None,
     }
 }
 
@@ -257,6 +259,18 @@ impl Harness {
                 ActionOutcome::Done
             );
         }
+    }
+
+    /// Sends the phone's token again with its X-Wing key, as an updated
+    /// phone does.
+    fn hybrid(&self, name: &str, hex: &str) {
+        let phone = phone(name);
+        let public = maxhq_pq::seal::public(&phone_private(phone));
+        let push = PushToken {
+            hybrid_public: Some(STANDARD.encode(public)),
+            ..token(hex, ALL)
+        };
+        assert_eq!(self.push.set_token(phone, push), ActionOutcome::Done);
     }
 
     async fn send_all(&self, watch: &mut Watch) -> Vec<Sent> {
@@ -373,8 +387,29 @@ fn allow_deny() -> Vec<AttentionOption> {
 
 /// Opens a push's sealed part with `phone`'s key.
 fn opened(got: &Got, phone: PhoneId) -> Value {
-    let sealed = STANDARD.decode(got.body["c"].as_str().unwrap()).unwrap();
-    serde_json::from_slice(&open(&phone_private(phone), &sealed).unwrap()).unwrap()
+    opened_text(got.body["c"].as_str().unwrap(), phone)
+}
+
+/// [`opened`] by the phone whose token the push went to.
+fn opened_by_its_phone(got: &Got) -> Value {
+    let name = if got.path.ends_with(TOKEN_B) {
+        "phone-b"
+    } else {
+        "phone-a"
+    };
+    opened(got, phone(name))
+}
+
+/// Opens a push's sealed text as a phone does, whichever seal it has.
+fn opened_text(text: &str, phone: PhoneId) -> Value {
+    let private = phone_private(phone);
+    let plain = match text.strip_prefix(HYBRID) {
+        Some(text) => {
+            maxhq_pq::seal::open(&private, PUSH_INFO, &STANDARD.decode(text).unwrap()).unwrap()
+        }
+        None => open(&private, &STANDARD.decode(text).unwrap()).unwrap(),
+    };
+    serde_json::from_slice(&plain).unwrap()
 }
 
 #[tokio::test]
@@ -865,6 +900,7 @@ async fn push_makes_a_new_provider_token_once_apns_says_it_expired() {
 async fn push_stays_under_four_kilobytes() {
     let mut h = Harness::new().await;
     h.tokens(&[PushKind::NeedsInput]);
+    h.hybrid("phone-b", TOKEN_B);
     let mut watch = h.watch();
     let long = "\"quoted\" é ".repeat(2_000);
     watch.observe(vec![agent_titled(Activity::Busy, &long)]);
@@ -890,11 +926,95 @@ async fn push_stays_under_four_kilobytes() {
         let body = out.body();
         assert!(body.len() < 4_096, "{} bytes", body.len());
     }
-    h.push.send(outgoing.into_iter().next().unwrap()).await;
+    for out in outgoing {
+        h.push.send(out).await;
+    }
+    for got in h.fake.take() {
+        let sealed = opened_by_its_phone(&got);
+        assert!(sealed["title"].as_str().unwrap().starts_with("\"quoted\""));
+        assert_eq!(sealed["attention"], serde_json::json!(attention_id()));
+    }
+}
+
+/// The end goes by what it takes in the JSON, so it neither runs over nor
+/// takes more than it has to.
+#[test]
+fn a_message_loses_exactly_what_its_json_is_over_by() {
+    let text = "a\"\\\n\r\t\u{8}\u{c}\u{1}\u{7f}é🦀z".repeat(3);
+    let json = |text: &str| serde_json::to_string(text).unwrap().len();
+    for over in 1..json(&text) - 2 {
+        let cut = shorten(&text, over);
+        let gone = json(&text) - json(&cut);
+        assert!((over..over + 6).contains(&gone), "{over}: {gone}");
+    }
+    assert_eq!(shorten(&text, 10_000), "");
+}
+
+/// A long message is cut to what's left beside the seal, which is less with
+/// a post-quantum one, and keeps its options.
+#[tokio::test]
+async fn a_long_message_fills_the_room_its_seal_leaves() {
+    let mut h = Harness::new().await;
+    h.tokens(ALL);
+    h.hybrid("phone-b", TOKEN_B);
+    let mut watch = h.watch();
+    watch.observe(vec![agent(Activity::Busy)]);
+    let long = "Run é \"it\"? ".repeat(1_000);
+    watch.observe(prompt(AttentionKind::Permission, &long, allow_deny()));
+    h.clock.advance(HOLD);
+    for out in watch.due() {
+        let size = out.body().len();
+        assert!((3_500..4_096).contains(&size), "{size} bytes");
+        h.push.send(out).await;
+    }
     let got = h.fake.take();
-    let sealed = opened(&got[0], phone("phone-a"));
-    assert!(sealed["title"].as_str().unwrap().starts_with("\"quoted\""));
-    assert_eq!(sealed["attention"], serde_json::json!(attention_id()));
+    assert_eq!(got.len(), 2);
+    for got in got {
+        let sealed = opened_by_its_phone(&got);
+        assert!(long.starts_with(sealed["body"].as_str().unwrap()));
+        assert_eq!(sealed["options"].as_array().unwrap().len(), 2);
+    }
+}
+
+/// A phone that sent its X-Wing key gets the post-quantum seal, and one
+/// that didn't still gets the one it opens.
+#[tokio::test]
+async fn each_phone_gets_the_strongest_seal_it_opens() {
+    let mut h = Harness::new().await;
+    h.tokens(ALL);
+    h.hybrid("phone-b", TOKEN_B);
+    let mut watch = h.watch();
+    watch.observe(vec![agent(Activity::Busy)]);
+    watch.observe(vec![agent(Activity::DoneUnread)]);
+    h.clock.advance(HOLD);
+    h.send_all(&mut watch).await;
+    let got = h.fake.take();
+    assert_eq!(got.len(), 2);
+    for got in &got {
+        let carried = got.body["c"].as_str().unwrap();
+        assert_eq!(carried.starts_with(HYBRID), got.path.ends_with(TOKEN_B));
+        assert_eq!(opened_by_its_phone(got)["title"], TITLE_TEXT);
+    }
+}
+
+#[tokio::test]
+async fn a_key_that_isnt_one_is_refused_and_the_token_before_stays() {
+    let h = Harness::new().await;
+    h.hybrid("phone-a", TOKEN_A);
+    for bad in ["", "not base64", &STANDARD.encode([7; 32])] {
+        let push = PushToken {
+            hybrid_public: Some(bad.to_owned()),
+            ..token(TOKEN_B, ALL)
+        };
+        assert_eq!(
+            h.push.set_token(phone("phone-a"), push),
+            refused("The phone's push key isn't an X-Wing key.")
+        );
+    }
+    let state = h.push.lock();
+    let kept = state.tokens.get(phone("phone-a")).unwrap();
+    assert_eq!(kept.token.expose(), TOKEN_A);
+    assert!(kept.hybrid_public.is_some());
 }
 
 #[tokio::test]

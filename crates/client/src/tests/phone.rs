@@ -13,7 +13,7 @@ use maxhq_protocol::phones::{PhoneBookEntry, PhoneRoute};
 use russh::keys::ssh_key::private::Ed25519Keypair;
 use russh::keys::{PrivateKey, PublicKey};
 use russh::server::{self, Auth, ChannelOpenHandle, Msg, PublicKeyOffer, VerifiedPublicKey};
-use russh::{Channel, ChannelId, MethodKind, MethodSet};
+use russh::{Channel, ChannelId, MethodKind, MethodSet, Preferred};
 
 use super::requests::{interrupt, result};
 use super::*;
@@ -148,12 +148,23 @@ impl PhoneRig {
     /// The phone logs in with `phone_key` to a server with `host_key` that
     /// lets in `allowed`.
     fn new(phone_key: u8, host_key: &PrivateKey, allowed: &PrivateKey) -> Self {
+        Self::with(phone_key, host_key, allowed, Preferred::DEFAULT)
+    }
+
+    /// [`PhoneRig::new`] with a server that takes only `preferred`.
+    fn with(
+        phone_key: u8,
+        host_key: &PrivateKey,
+        allowed: &PrivateKey,
+        preferred: Preferred,
+    ) -> Self {
         let (maxds_tx, maxds) = mpsc::unbounded_channel();
         let server = Arc::new(Server {
             config: Arc::new(server::Config {
                 methods: MethodSet::from(&[MethodKind::PublicKey][..]),
                 keys: vec![host_key.clone()],
                 inactivity_timeout: None,
+                preferred,
                 ..Default::default()
             }),
             allowed: allowed.public_key().clone(),
@@ -225,6 +236,30 @@ async fn the_phone_says_hello_through_its_own_ssh() {
     let mut maxd = rig.next_maxd().await;
     maxd.accept(InstanceId::generate(), "boot-1").await;
     assert!(is_connected(&settled(&mut events).await));
+}
+
+/// The link says whether the server had ML-KEM, and one without it still
+/// connects.
+#[tokio::test]
+async fn the_link_says_how_ssh_agreed_on_its_keys() {
+    let older = Preferred {
+        kex: vec![russh::kex::CURVE25519].into(),
+        ..Preferred::DEFAULT
+    };
+    for (preferred, expected) in [(Preferred::DEFAULT, true), (older, false)] {
+        let host = key(7);
+        let mut rig = PhoneRig::with(1, &host, &key(1), preferred);
+        let (_handle, mut events) = rig.link(&entry(&[DEVBOX], &host));
+        let mut maxd = rig.next_maxd().await;
+        maxd.accept(InstanceId::generate(), "boot-1").await;
+        let link = loop {
+            let link = next_link(&mut events).await;
+            if is_connected(&link.state) {
+                break link;
+            }
+        };
+        assert_eq!(link.post_quantum, Some(expected));
+    }
 }
 
 #[tokio::test]

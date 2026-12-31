@@ -26,6 +26,7 @@ maxhq-core.workspace = true
 maxhq-fetch.workspace = true
 maxhq-hold.workspace = true
 maxhq-os.workspace = true
+maxhq-pq.workspace = true
 maxhq-protocol.workspace = true
 maxhq-term.workspace = true
 maxhq-workflow.workspace = true

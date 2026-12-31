@@ -173,6 +173,7 @@ fn fcm_token(token: &str, kinds: &[PushKind]) -> PushToken {
         environment: PushEnvironment::Production,
         kinds: kinds.to_vec(),
         service: PushService::Fcm,
+        hybrid_public: None,
     }
 }
 

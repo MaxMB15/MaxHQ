@@ -22197,6 +22197,13 @@
           "description": "Which APNs host the token belongs to. FCM has one host, so an\nAndroid phone sends `production`, which is ignored.",
           "$ref": "#/$defs/PushEnvironment"
         },
+        "hybrid_public": {
+          "description": "The phone's X-Wing key, X25519 and ML-KEM-768 in one, as base64 of\nits 1,216 bytes. A device that reads it seals pushes to it in place\nof the X25519 key from pairing, so nobody who kept one can open it\nwith a quantum computer later. A phone that can't open such a push\nleaves it out.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "kinds": {
           "description": "What the phone wants pushed. Empty turns pushes off.",
           "type": "array",

@@ -612,6 +612,12 @@ export const deviceConnection = (ctx: LinkContext, now: Timestamp): Connection =
 						link_peer_path_region: link.peer.path.region,
 					}),
 				});
+			// OpenSSH only says how it agreed on the keys from 10.1 on.
+			if (typeof link.post_quantum === "boolean")
+				facts.push({
+					label: t("Encryption"),
+					value: link.post_quantum ? t("Post-quantum") : t("Standard"),
+				});
 			if (state.state === "connected")
 				facts.push({ label: t("Since"), value: formatWhen(state.since, now) });
 			return {

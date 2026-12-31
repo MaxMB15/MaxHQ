@@ -10633,6 +10633,13 @@
             }
           ]
         },
+        "post_quantum": {
+          "description": "Whether the last connection agreed on its keys in a way a quantum\ncomputer couldn't undo from a recording. Unset when the client can't\ntell, as with an OpenSSH that doesn't say, and for this machine.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
         "protocol": {
           "description": "The newest protocol version the device's `maxd` speaks, from its\nlast hello. Unset and kept like `capabilities`.",
           "type": [

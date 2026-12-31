@@ -1,6 +1,9 @@
 {
+	"Encryption": "Versleuteling",
 	"Linked devices can use this Mac's models_windows": "Gekoppelde apparaten mogen de modellen van deze pc gebruiken",
 	"Linked devices can use this Mac's models_linux": "Gekoppelde apparaten mogen de modellen van deze computer gebruiken",
+	"Post-quantum": "Post-kwantum",
+	"Standard": "Standaard",
 	"this Mac_windows": "deze pc",
 	"this Mac_linux": "deze computer",
 	"This Mac_windows": "Deze pc",

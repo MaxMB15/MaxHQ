@@ -79,12 +79,12 @@ data class PushNote(
     private val CLEAR = listOf("e", "t", "k", "a", "n")
 
     /**
-     * The note for a push's [data], opened with [key] when there is one.
+     * The note for a push's [data], opened with [keys].
      * [fallbackId] stands in for a push without an id.
      */
-    fun of(data: Map<String, String>, fallbackId: String, key: ByteArray?): PushNote {
+    fun of(data: Map<String, String>, fallbackId: String, keys: PushKeys): PushNote {
       val opened =
-        key?.let { phone -> data["c"]?.let { PushOpen.open(it, phone) } }?.let { plain ->
+        data["c"]?.let { PushOpen.open(it, keys) }?.let { plain ->
           try {
             message(String(plain, Charsets.UTF_8))
           } finally {

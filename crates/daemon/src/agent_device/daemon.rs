@@ -115,8 +115,7 @@ pub fn env(state: &Path) -> Vec<(&'static str, String)> {
 async fn alive(state: &Path) -> Option<DaemonFile> {
     let text = fs::read_to_string(state.join(DAEMON_FILE)).ok()?;
     let file: DaemonFile = serde_json::from_str(&text).ok()?;
-    // reqwest is built without a TLS crypto provider of its own.
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    maxhq_pq::tls::install();
     let client = reqwest::Client::builder()
         .no_proxy()
         .timeout(HEALTH_WAIT)

@@ -665,6 +665,7 @@ async fn a_phone_pairs_trades_a_code_and_links_until_its_session_ends() {
                 environment: PushEnvironment::Sandbox,
                 kinds: Vec::new(),
                 service: PushService::Apns,
+                hybrid_public: None,
             },
         },
     )

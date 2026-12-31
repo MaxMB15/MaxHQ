@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Max Boksem
 
-//! The phone's own keys: an ed25519 seed for SSH and an X25519 private key
-//! that devices seal pushes to, each made once and kept in the Keychain,
+//! The phone's own keys: an ed25519 seed for SSH, and an X25519 private key
+//! and an X-Wing seed that devices seal pushes to, each made once and kept in the Keychain,
 //! or on Android under an Android Keystore key, on this phone only,
 //! readable after the first unlock so the app can reconnect in the
 //! background and the notification extension or push service can open a
@@ -71,6 +71,50 @@ pub fn push_public(private: &[u8; 32]) -> String {
     STANDARD.encode(MontgomeryPoint::mul_base_clamped(*private).to_bytes())
 }
 
+/// The public half of the X-Wing key made from the seed `private`, as
+/// base64, for a device to seal pushes to in place of [`push_public`]'s.
+pub fn push_hybrid(private: &[u8; 32]) -> String {
+    STANDARD.encode(maxhq_pq::seal::public(private))
+}
+
+/// The public half of the phone's X-Wing key as [`push_hybrid`] gives it,
+/// from `store`, made there the first time. None when this phone doesn't
+/// open such a seal, or couldn't keep a new key, so it never gave one out.
+///
+/// An error means there may be a key that didn't read this once. The caller
+/// tries again rather than say there's none, since a device then drops the
+/// one it has.
+pub fn push_hybrid_in(store: &dyn KeyStore) -> Result<Option<String>, String> {
+    if !opens_hybrid() {
+        return Ok(None);
+    }
+    if let Some(kept) = store.load(Key::PushHybrid)?
+        && let Ok(seed) = <&[u8; 32]>::try_from(kept.as_slice())
+    {
+        return Ok(Some(push_hybrid(seed)));
+    }
+    // One of another size is no key, so a new one takes its place.
+    let mut seed = Zeroizing::new([0u8; 32]);
+    let made = getrandom::fill(seed.as_mut_slice())
+        .map_err(|error| error.to_string())
+        .and_then(|()| store.save(Key::PushHybrid, seed.as_slice()));
+    if let Err(error) = made {
+        tracing::warn!(%error, "couldn't make the phone's post-quantum push key");
+        return Ok(None);
+    }
+    Ok(Some(push_hybrid(&seed)))
+}
+
+/// Whether what opens a push on this phone can open one sealed to
+/// [`push_hybrid`]. The iPhone's extension uses CryptoKit, which has X-Wing
+/// from iOS 26. Android's push service asks this core.
+pub fn opens_hybrid() -> bool {
+    #[cfg(target_os = "ios")]
+    return objc2::available!(ios = 26.0);
+    #[cfg(not(target_os = "ios"))]
+    true
+}
+
 /// The system's store: the Keychain, or the Android Keystore through the
 /// app's Kotlin, where the build has one.
 pub(crate) fn system() -> Result<Box<dyn KeyStore>, maxhq_app::request::CommandError> {
@@ -125,6 +169,17 @@ mod tests {
         store.save(Key::Token(devbox), b"secret-1 cut sho").unwrap();
         let error = token(&store, devbox).unwrap_err();
         assert!(!error.contains("secret"), "{error}");
+    }
+
+    #[test]
+    fn the_post_quantum_push_key_is_made_once_and_a_broken_one_replaced() {
+        let store = MemoryStore::default();
+        let first = push_hybrid_in(&store).unwrap().unwrap();
+        assert_eq!(push_hybrid_in(&store).unwrap().unwrap(), first);
+        let kept = store.load(Key::PushHybrid).unwrap().unwrap();
+        assert_eq!(push_hybrid(&kept.as_slice().try_into().unwrap()), first);
+        store.save(Key::PushHybrid, b"cut").unwrap();
+        assert_ne!(push_hybrid_in(&store).unwrap().unwrap(), first);
     }
 
     /// The public key matches the one maxd's push vectors seal to.

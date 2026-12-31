@@ -7,7 +7,6 @@
 //! connection log stays off.
 
 use std::error::Error as _;
-use std::sync::Once;
 use std::time::Duration;
 
 use reqwest::header::{ACCEPT, CONTENT_TYPE};
@@ -48,7 +47,7 @@ pub fn http2_client(proxies: bool) -> Result<Client, String> {
 }
 
 fn builder(proxies: bool) -> ClientBuilder {
-    install_crypto();
+    maxhq_pq::tls::install();
     let mut builder = Client::builder()
         .user_agent(concat!("MaxHQ-maxd/", env!("CARGO_PKG_VERSION")))
         .timeout(TIMEOUT)
@@ -58,16 +57,6 @@ fn builder(proxies: bool) -> ClientBuilder {
         builder = builder.no_proxy();
     }
     builder
-}
-
-/// Makes ring the process's TLS crypto, once. reqwest is built without a
-/// crypto provider of its own, so no aws-lc build is needed.
-fn install_crypto() {
-    static ONCE: Once = Once::new();
-    ONCE.call_once(|| {
-        // Something else may have installed one first, which is fine.
-        let _ = rustls::crypto::ring::default_provider().install_default();
-    });
 }
 
 /// A reqwest error and each cause under it, since its own text names only

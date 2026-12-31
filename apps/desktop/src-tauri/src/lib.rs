@@ -532,6 +532,8 @@ pub fn run() {
             tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()),
         )
         .init();
+    // Before a plugin can bring a TLS provider without ML-KEM.
+    maxhq_pq::tls::install();
     // Before Tauri starts one of its own, with less stack. It lasts as long
     // as the app, as Tauri's does.
     let runtime = maxhq_os::rt::workers()

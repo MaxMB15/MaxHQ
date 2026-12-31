@@ -3145,6 +3145,7 @@ pub(crate) mod tests {
             environment: PushEnvironment::Sandbox,
             kinds: Vec::new(),
             service: PushService::Apns,
+            hybrid_public: None,
         };
         app.send(&ClientMessage::SetPushToken {
             key: IdempotencyKey::derive("token-app"),

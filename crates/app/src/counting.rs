@@ -350,7 +350,7 @@ impl Counter {
     ) -> Result<(), String> {
         // Set up anew for each message: a TLS session it could resume would
         // tell the counter that two messages came from one device.
-        let provider = Arc::new(tokio_rustls::rustls::crypto::ring::default_provider());
+        let provider = Arc::new(maxhq_pq::tls::provider());
         let config = ClientConfig::builder_with_provider(provider)
             .with_safe_default_protocol_versions()
             .map_err(|err| err.to_string())?

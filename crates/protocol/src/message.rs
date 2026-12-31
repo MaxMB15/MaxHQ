@@ -8713,6 +8713,7 @@ mod tests {
                 environment: PushEnvironment::Production,
                 kinds: vec![PushKind::NeedsInput],
                 service,
+                hybrid_public: None,
             },
         };
         let apns = token(PushService::Apns);
@@ -8815,6 +8816,7 @@ mod tests {
                         environment: PushEnvironment::Production,
                         kinds: vec![PushKind::NeedsInput],
                         service: PushService::Apns,
+                        hybrid_public: None,
                     },
                 },
                 "set_push_token",

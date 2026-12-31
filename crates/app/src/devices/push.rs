@@ -298,6 +298,7 @@ mod tests {
             environment: PushEnvironment::Sandbox,
             kinds,
             service: PushService::Apns,
+            hybrid_public: None,
         }
     }
 
@@ -309,6 +310,7 @@ mod tests {
             environment: PushEnvironment::Production,
             kinds: vec![PushKind::NeedsInput],
             service: PushService::Fcm,
+            hybrid_public: None,
         }
     }
 

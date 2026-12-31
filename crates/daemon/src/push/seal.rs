@@ -12,9 +12,16 @@
 //!
 //! The sealed bytes are the fresh public key (32 bytes), then CryptoKit's
 //! combined box: the nonce (12), the ciphertext and the tag (16).
-//! `fixtures/push-vectors.json` holds a worked example the phone's tests
-//! open too.
+//!
+//! That's for a phone that gave no X-Wing key. One that did gets the text
+//! [`HYBRID`] and then what [`maxhq_pq::seal`] makes, with [`PUSH_INFO`]:
+//! X25519 and ML-KEM-768 together, so a push someone kept stays closed to a
+//! quantum computer later. `fixtures/push-vectors.json` holds worked examples
+//! of both that the phone's tests open too.
 
+use base64::engine::general_purpose::STANDARD;
+use base64::Engine;
+use maxhq_pq::seal::{Public, PUSH_INFO};
 use ring::aead::{Aad, LessSafeKey, Nonce, UnboundKey, CHACHA20_POLY1305, NONCE_LEN};
 use ring::agreement::{agree_ephemeral, EphemeralPrivateKey, UnparsedPublicKey, X25519};
 use ring::error::Unspecified;
@@ -25,6 +32,22 @@ use ring::rand::{SecureRandom, SystemRandom};
 pub const INFO: &[u8] = b"maxhq push 1";
 /// An X25519 public key's length.
 pub const KEY_LEN: usize = 32;
+
+/// What starts a push sealed to an X-Wing key, which base64 never holds, so
+/// a phone can tell the two apart.
+pub const HYBRID: &str = "2.";
+
+/// The X-Wing key `text` holds as base64.
+pub fn read_hybrid(text: &str) -> Option<Public> {
+    Public::read(&STANDARD.decode(text).ok()?)
+}
+
+/// Seals `plaintext` to `phone`, the phone's X-Wing key, as the text a push
+/// carries.
+pub fn seal_hybrid(phone: &Public, plaintext: &[u8]) -> Option<String> {
+    let sealed = phone.seal(PUSH_INFO, plaintext)?;
+    Some(format!("{HYBRID}{}", STANDARD.encode(sealed)))
+}
 
 /// Seals `plaintext` to `phone`, the phone's X25519 public key.
 pub fn seal(phone: &[u8; KEY_LEN], plaintext: &[u8]) -> Result<Vec<u8>, Unspecified> {
@@ -102,8 +125,6 @@ pub fn open(private: &[u8; KEY_LEN], sealed: &[u8]) -> Result<Vec<u8>, Unspecifi
 
 #[cfg(test)]
 mod tests {
-    use base64::engine::general_purpose::STANDARD;
-    use base64::Engine;
     use serde::Deserialize;
 
     use super::*;
@@ -113,6 +134,21 @@ mod tests {
     struct Vectors {
         info: String,
         vectors: Vec<Vector>,
+        hybrid: Hybrid,
+    }
+
+    #[derive(Deserialize)]
+    struct Hybrid {
+        info: String,
+        vectors: Vec<HybridVector>,
+    }
+
+    #[derive(Deserialize)]
+    struct HybridVector {
+        phone_seed: String,
+        phone_public: String,
+        plaintext: String,
+        sealed: String,
     }
 
     #[derive(Deserialize)]
@@ -165,6 +201,29 @@ mod tests {
                 let mut changed = sealed.clone();
                 changed[at] ^= 1;
                 assert!(open(&phone_private, &changed).is_err(), "byte {at}");
+            }
+        }
+    }
+
+    /// A seal takes fresh random bytes, so the vectors are ones it made
+    /// before, which still open, beside new ones to the same key.
+    #[test]
+    fn post_quantum_sealing_matches_the_shared_vectors() {
+        let hybrid = vectors().hybrid;
+        assert_eq!(hybrid.info.as_bytes(), PUSH_INFO);
+        assert!(!hybrid.vectors.is_empty());
+        for vector in hybrid.vectors {
+            let seed = hex(&vector.phone_seed);
+            let public = maxhq_pq::seal::public(&seed);
+            assert_eq!(STANDARD.encode(public), vector.phone_public);
+            let key = read_hybrid(&vector.phone_public).unwrap();
+            let plain = vector.plaintext.as_bytes();
+            let again = seal_hybrid(&key, plain).unwrap();
+            assert_ne!(again, vector.sealed);
+            for sealed in [&vector.sealed, &again] {
+                let sealed = STANDARD.decode(sealed.strip_prefix(HYBRID).unwrap());
+                let opened = maxhq_pq::seal::open(&seed, PUSH_INFO, &sealed.unwrap());
+                assert_eq!(opened.unwrap(), plain);
             }
         }
     }

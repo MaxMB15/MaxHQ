@@ -567,6 +567,7 @@ impl Client {
             capabilities: None,
             protocol: None,
             protocol_mismatch: None,
+            post_quantum: None,
             waiting: Vec::new(),
             claim: None,
         };

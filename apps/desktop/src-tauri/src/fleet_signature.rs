@@ -58,9 +58,7 @@ async fn fetch_from(files: &str, carried: &str) -> Result<bool, reqwest::Error> 
 
 /// What fetches a release's files, each within `timeout`.
 pub fn client(timeout: Duration) -> Result<reqwest::Client, reqwest::Error> {
-    // reqwest leaves the TLS provider to the program, and the app's other
-    // connections use ring too.
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    maxhq_pq::tls::install();
     reqwest::Client::builder().timeout(timeout).build()
 }
 
