@@ -1,15 +1,25 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Max Boksem
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
-import { type Entity, FORGE_GATES_SINCE, type RunGate, type RunGateWatch } from "../bindings";
+import {
+	type Entity,
+	FORGE_GATES_SINCE,
+	PUT_BACK_SINCE,
+	type RunGate,
+	type RunGateWatch,
+} from "../bindings";
+import type { DataSource } from "../data/source";
 import { pushTarget, runGateOf } from "../push/push";
 import { device, entities, link, MIN, NOW, project } from "../test/build";
 import { badgeCount, DEFAULT_BADGE_PREFS } from "../view/badge";
+import { createInboxNotices, undoNotice } from "../ui/inbox-notice";
 import { applySnapshot } from "../view/replica";
+import { createViewStore } from "../view/store";
 
-import { BUILDS_KEPT_MS, openRunGates, runGateCard } from "./gates";
+import { canDismissGate, dismissGate } from "./dismiss";
+import { BUILDS_KEPT_MS, dismissedRunGates, openRunGates, runGateCard } from "./gates";
 import { runGateOfRow, runGateRows } from "./rows";
 import {
 	DEFAULT_RUN_GATE_SETTINGS,
@@ -142,6 +152,57 @@ describe("a GitLab gate's card", () => {
 		expect(runGateCard(view, gitlab({ id: "g", you_may_review: false }), NOW).note).toBe(
 			"GitLab doesn't let you approve this deployment, so someone else has to: octo."
 		);
+	});
+});
+
+describe("a gate you dismissed", () => {
+	const quiet = gate({ id: "g-quiet", dismissed: true });
+	const twin = gate({ id: "g-twin", device: "dev-mac", since: NOW - 11 * MIN });
+	const other = gate({ id: "g-other", environment: "production" });
+	const view = viewOf(gates([quiet, twin, other]), PUT_BACK_SINCE);
+
+	it("counts nowhere, on any device that found it, and still waits", () => {
+		expect(openRunGates(view).map((each) => each.id)).toEqual(["g-other"]);
+		expect(dismissedRunGates(view).map((each) => each.id)).toEqual(["g-twin"]);
+		expect(runGateRows(view, NOW).map((row) => [row.key, row.dismissible])).toEqual([
+			["run-gate:g-other", true],
+		]);
+		expect(badgeCount(view, NOW, DEFAULT_BADGE_PREFS)).toBe(1);
+	});
+
+	it("can only be dismissed where the device keeps that", () => {
+		expect(canDismissGate(view, other)).toBe(true);
+		const old = viewOf(gates([other]), PUT_BACK_SINCE - 1);
+		expect(canDismissGate(old, other)).toBe(false);
+		expect(runGateRows(old, NOW)[0]?.dismissible).toBe(false);
+	});
+
+	it("goes with a notice whose Undo puts it back, or says why it didn't", async () => {
+		const dismissRunGate = vi.fn<DataSource["dismissRunGate"]>(async () => ({
+			status: "ok",
+			data: { status: "done" },
+		}));
+		const store = createViewStore();
+		const notices = createInboxNotices({ dismissRunGate } as unknown as DataSource, store);
+		await dismissGate(notices, other, "app waits");
+		expect(notices.store.getState().notice).toMatchObject({
+			text: "Dismissed app waits",
+			undoes: true,
+		});
+		expect(undoNotice(notices)).toBe(true);
+		expect(dismissRunGate.mock.calls).toEqual([
+			["g-other", true],
+			["g-other", false],
+		]);
+		dismissRunGate.mockResolvedValueOnce({
+			status: "ok",
+			data: { status: "refused", reason: "it doesn't watch" },
+		});
+		await dismissGate(notices, other, "app waits");
+		expect(notices.store.getState().notice).toBeNull();
+		expect(notices.store.getState().failures).toEqual([
+			"Couldn't dismiss app waits. It doesn't watch.",
+		]);
 	});
 });
 

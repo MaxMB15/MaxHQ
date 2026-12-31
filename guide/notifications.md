@@ -13,7 +13,7 @@ How MaxHQ tells you an agent needs you: the bell in the title bar, alerts from y
 
 The bell in the title bar counts what's under Now, as the badge on MaxHQ's icon does: the agents that need you, and the ones that finished or failed. Click it to see them, and the notifications before them. The first one has the focus, and `↑` and `↓` move between them.
 
-- Now lists the agents that need you, each with why, such as "Asking you a question", "Asks you to do something" or "Reported an error". An agent waiting on you "Stays until you answer it", and one that failed "Stays until it runs again". Click a row to open the agent at its prompt or the action it asked of you.
+- Now lists the agents that need you, each with why, such as "Asking you a question", "Asks you to do something" or "Reported an error". A row goes once you answer, once the agent goes on without you, or when you dismiss it. Click a row to open the agent at its prompt or the action it asked of you.
 - Now also has a row for each agent process that runs away with memory or CPU, saying what the agent's card says, such as "Release notes left vite running". Each counts on the badge until the process ends or someone clears it, on any device. See [Devices and links](devices.md).
 - Now has a row for each disk that's nearly full too, such as "Nearly out of disk space, with 3.2 GB free". It stays until there's room again. Click it to open what can go on that device. See [When a disk runs short of space](devices.md#when-a-disk-runs-short-of-space).
 - Earlier lists past notifications from every connected device, newest first. Unread ones have a dot. Show more loads the next 20. An agent you deleted reads "This agent is gone".
@@ -21,6 +21,28 @@ The bell in the title bar counts what's under Now, as the badge on MaxHQ's icon 
 - Notification settings opens Settings › Notifications.
 
 Opening an agent anywhere marks its notifications read. Turn off Show the badge and the bell shows no count, but a click still opens it. ⌘J still opens the next agent waiting on you.
+
+## Dismiss what you don't want to hear about
+
+<!-- id: notifications/dismiss -->
+
+Dismiss a prompt, an action or a run that waits for your review, and MaxHQ stops telling you about that one, on every device: it leaves the bell, **Needs you**, the badge and your notifications, and its reminders stop. It answers nothing, so the agent or the run still waits.
+
+- In the bell or in **Needs you**, point at the row and click the ×, or press Delete with the row in focus.
+- On a run's card in the sidebar, point at its row and click the ×.
+- Right-click the agent and pick **Dismiss notification**.
+- On a notification from your computer, press **Dismiss**. On a Mac, point at the notification to see it. Closing a notification only takes it off the screen.
+- On the phone, tap the × on the card, or swipe the agent's row and tap Dismiss.
+
+Undo puts it back for five seconds. After that you still find it:
+
+- The agent keeps its card in its own pane and says **Input** in gray in the sidebar. Right-click it and pick **Put notification back** to count it again.
+- A run folds under "1 dismissed run still waits", below the other runs' cards. Open the line and click the bell on the run to put it back.
+- Earlier in the bell says "Still waiting on you in the agent".
+
+What the agent asks next notifies you as usual, and so does a run that asks again at a later step. An action you put off with **Later** comes back at its time whatever you dismissed meanwhile. A device whose `maxd` is older than MaxHQ 1.2 can't put a dismissed prompt back or dismiss a run, so those choices don't show there.
+
+This differs from **Dismiss** on a question's own card, which stops the agent's turn. See [Permissions](permissions.md).
 
 ## Turn on notifications
 
@@ -50,7 +72,7 @@ The Alerts section of Settings › Notifications picks the kinds you get. They a
 - Updates: an agent asks you to look while it keeps working.
 - Limit: an agent waits for a usage limit to reset. The notice before a banked Codex reset expires comes under Limit too. Your phones also get a Limit push when an agent's process uses too much memory or CPU. A disk that runs short of space alerts under Limit on both, once when it's getting low and once when it's nearly full.
 
-Finished and Limit alert only when no pane shows that agent. Each alert shows once and goes away when the agent's state clears. An alert that says just what the same agent's last alert said stays quiet for 10 minutes, so an agent that ends turn after turn the same way alerts once. Change that for each device under Repeated alerts, in the Alerts card of its settings. A prompt always alerts. Click one to open the agent's pane, at the card it waits on when it waits on you.
+Finished and Limit alert only when no pane shows that agent. Each alert shows once and goes away when the agent's state clears or you dismiss it on any device. A push stays on a phone until you open MaxHQ there. An alert that says just what the same agent's last alert said stays quiet for 10 minutes, so an agent that ends turn after turn the same way alerts once. Change that for each device under Repeated alerts, in the Alerts card of its settings. A prompt always alerts. Click one to open the agent's pane, at the card it waits on when it waits on you.
 
 When an agent CLI updates on a device and brings new models, or can't install, the bell lists it under Earlier, such as "Updated to 2.1.358, with Opus 5.6 and Sonnet 5.6". Click it to open that device's CLIs. Updates without new models aren't listed. See [Updates](updates.md).
 

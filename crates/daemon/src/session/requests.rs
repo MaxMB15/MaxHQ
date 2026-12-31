@@ -403,6 +403,7 @@ impl Manager {
             | ClientMessage::PullAction { .. }
             | ClientMessage::OpenPull { .. }
             | ClientMessage::AnswerRunGate { .. }
+            | ClientMessage::DismissRunGate { .. }
             | ClientMessage::ReadNote { .. }
             | ClientMessage::SaveNote { .. }
             | ClientMessage::NoteHistory { .. }

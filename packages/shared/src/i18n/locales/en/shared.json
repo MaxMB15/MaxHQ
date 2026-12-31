@@ -3329,5 +3329,16 @@
 	"Message {{lead}}, which runs this sub-agent": "Message {{lead}}, which runs this sub-agent",
 	"Goes to its lead, {{lead}}.": "Goes to its lead, {{lead}}.",
 	"Sent to {{lead}}.": "Sent to {{lead}}.",
-	"It reads this at its next step": "It reads this at its next step"
+	"It reads this at its next step": "It reads this at its next step",
+	"Dismiss notification": "Dismiss notification",
+	"Put notification back": "Put notification back",
+	"Dismiss. It still waits on you": "Dismiss. It still waits on you",
+	"Dismissed. It still waits on you": "Dismissed. It still waits on you",
+	"Dismissed {{them}}": "Dismissed {{them}}",
+	"Put {{them}} back": "Put {{them}} back",
+	"put back the notification for": "put back the notification for",
+	"Couldn't dismiss {{them}}": "Couldn't dismiss {{them}}",
+	"Couldn't put {{them}} back": "Couldn't put {{them}} back",
+	"{{count, number}} dismissed run still waits_one": "{{count, number}} dismissed run still waits",
+	"{{count, number}} dismissed run still waits_other": "{{count, number}} dismissed runs still wait"
 }

@@ -30,6 +30,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use maxhq_core::handoff;
+use maxhq_core::inbox::{self, is_cleared};
 use maxhq_core::tools::actions::{self as words, ActionCall, Ask, CheckAsk};
 use maxhq_protocol::actions::{
     ActionAsk, ActionChange, ActionCheck, ActionCheckState, ActionClock, ActionEnd, ActionMark,
@@ -39,7 +40,7 @@ use maxhq_protocol::attention::{AnswerOutcome, AttentionAnswer, AttentionEvent, 
 use maxhq_protocol::ids::{AgentId, AttentionId, ClientId, DeviceId, IdempotencyKey};
 use maxhq_protocol::leases::{TestHostState, TestKind};
 use maxhq_protocol::message::ActionOutcome;
-use maxhq_protocol::model::Activity;
+use maxhq_protocol::model::{Activity, InboxChange};
 use maxhq_protocol::notices::NoticeKind;
 use maxhq_protocol::state::{Change, Entity, EntityKey};
 use maxhq_protocol::time::Timestamp;
@@ -348,6 +349,7 @@ impl Manager {
                 kept.reminded = passed(&settings, &kept, now);
                 if kept.clock.later_until.is_some_and(|until| until <= now) {
                     kept.clock.later_until = None;
+                    self.show_again(kept.lead, kept.asked_at);
                 }
                 if kept.ask.need == ActionNeed::Optional
                     && kept.clock.fallback_at.is_some_and(|at| at <= now)
@@ -1191,6 +1193,7 @@ impl Manager {
             return refused("This action is closed.");
         }
         let now = self.clock.wall();
+        let mut back = false;
         match change {
             ActionChange::Later { until } if until <= now => {
                 return refused("Pick a time in the future.");
@@ -1198,6 +1201,7 @@ impl Manager {
             ActionChange::Later { until } => kept.clock.later_until = Some(until),
             ActionChange::Back => {
                 kept.clock.later_until = None;
+                back = true;
             }
             ActionChange::WaitForMe => {
                 if kept.ask.need == ActionNeed::Required {
@@ -1209,10 +1213,25 @@ impl Manager {
                     .then(|| Timestamp(now.0.saturating_add(expiry_hours * HOUR)));
             }
         }
-        let lead = kept.lead;
+        let (lead, asked_at) = (kept.lead, kept.asked_at);
+        if back {
+            self.show_again(lead, asked_at);
+        }
         self.changed(event);
         self.publish(lead);
         ActionOutcome::Done
+    }
+
+    /// Counts what `lead` asked at `asked_at` again, though you dismissed
+    /// something newer of its meanwhile: you put it off to hear of it later.
+    fn show_again(&mut self, lead: AgentId, asked_at: Timestamp) {
+        let inbox = self.hub.inbox(lead);
+        if is_cleared(&inbox, asked_at) {
+            let cleared = Some(Timestamp(asked_at.0.saturating_sub(1)));
+            let now = self.clock.wall();
+            let next = inbox::apply(&inbox, &InboxChange::PutBack { cleared }, now);
+            self.write_inbox(lead, next);
+        }
     }
 
     /// Withdraws every open action `lead` asked, as when it stops or
@@ -1353,10 +1372,11 @@ impl Manager {
                 continue;
             };
             let mut alert = false;
+            let mut back = false;
             if kept.clock.later_until.is_some_and(|until| until <= wall) {
                 // A Later that ends brings it back with one reminder.
                 kept.clock.later_until = None;
-                alert = true;
+                (alert, back) = (true, true);
             } else if !kept.snoozed(wall) {
                 // Reminders that fell due together, as after a sleep, go
                 // as one.
@@ -1375,7 +1395,10 @@ impl Manager {
                 kept.clock.alerted_at = wall;
                 kept.clock.reminded_at = Some(wall);
             }
-            let lead = kept.lead;
+            let (lead, asked_at) = (kept.lead, kept.asked_at);
+            if back {
+                self.show_again(lead, asked_at);
+            }
             if fell {
                 self.fall_back(id, false);
             } else if expired {

@@ -3329,5 +3329,16 @@
 	"Message {{lead}}, which runs this sub-agent": "Nachricht an {{lead}}, der diesen Unteragenten steuert",
 	"Goes to its lead, {{lead}}.": "Geht an seinen Leitagenten, {{lead}}.",
 	"Sent to {{lead}}.": "Gesendet an {{lead}}.",
-	"It reads this at its next step": "Liest das bei seinem nächsten Schritt"
+	"It reads this at its next step": "Liest das bei seinem nächsten Schritt",
+	"Dismiss notification": "Benachrichtigung verwerfen",
+	"Put notification back": "Benachrichtigung zurückholen",
+	"Dismiss. It still waits on you": "Verwerfen. Wartet weiter auf dich",
+	"Dismissed. It still waits on you": "Verworfen. Wartet noch auf dich",
+	"Dismissed {{them}}": "{{them}} verworfen",
+	"Put {{them}} back": "{{them}} zurückgeholt",
+	"put back the notification for": "die Benachrichtigung zurückholen für",
+	"Couldn't dismiss {{them}}": "{{them}} konnte nicht verworfen werden",
+	"Couldn't put {{them}} back": "{{them}} konnte nicht zurückgeholt werden",
+	"{{count, number}} dismissed run still waits_one": "{{count, number}} verworfener Lauf wartet noch",
+	"{{count, number}} dismissed run still waits_other": "{{count, number}} verworfene Läufe warten noch"
 }

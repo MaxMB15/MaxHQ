@@ -31,6 +31,7 @@ import { applySnapshot, type ViewState } from "../view/replica";
 
 import {
 	bellCount,
+	clearStepOf,
 	createNoticeLog,
 	stillEarlier,
 	stillNow,
@@ -39,8 +40,8 @@ import {
 	type InboxRow,
 	NOTICE_PAGE,
 	nowRows,
-	takesClear,
 } from "./inbox";
+import { takesClear } from "./dismiss";
 import type { NoticeCalls } from "./requests";
 
 /** The rows under Earlier when no agent wants anything. */
@@ -448,8 +449,19 @@ describe("the notice log", () => {
 		const agent = page?.notices.find((n) => n.read_at === null)?.agent ?? "";
 		const theirs = page?.notices.filter((n) => n.agent === agent && n.read_at === null) ?? [];
 		expect(theirs.length).toBeGreaterThan(0);
-		await log.dismiss(nowRow({ agent, reason: "failed", at: NOW - 3 * MIN }));
-		expect(clears(setInbox)).toEqual([[[agent], { change: "clear", through: NOW - 3 * MIN }]]);
+		const failed = nowRow({ agent, reason: "failed", at: NOW - 3 * MIN });
+		await log.dismiss(failed);
+		// Clearing it is the caller's, as that one has an Undo.
+		expect(clearStepOf(failed)).toEqual({
+			agents: [agent],
+			change: { change: "clear", through: NOW - 3 * MIN },
+		});
+		expect(clearStepOf({ ...failed, through: NOW })?.change).toEqual({
+			change: "clear",
+			through: NOW,
+		});
+		expect(clearStepOf({ ...failed, dismissible: false })).toBeNull();
+		expect(clearStepOf(nowRow({ agent: "done", reason: "finished" }))).toBeNull();
 		expect(markSeen).not.toHaveBeenCalled();
 		expect(readNotices).toHaveBeenCalledWith(agent);
 		const after = log.store.getState().page;
@@ -459,12 +471,11 @@ describe("the notice log", () => {
 		await log.dismiss(nowRow({ agent: "done", reason: "finished" }));
 		await log.dismiss(nowRow({ agent: "old", dismissible: false }));
 		expect(markSeen.mock.calls).toEqual([["done"]]);
-		expect(setInbox).toHaveBeenCalledTimes(1);
 		// One about an account has no agent to read or clear.
 		const reads = readNotices.mock.calls.length;
 		await log.dismiss({ ...nowRow({ agent: "account" }), agent: null });
 		expect(readNotices).toHaveBeenCalledTimes(reads);
-		expect(setInbox).toHaveBeenCalledTimes(1);
+		expect(setInbox).not.toHaveBeenCalled();
 	});
 
 	it("says why a row didn't clear", async () => {

@@ -3459,5 +3459,17 @@
 	"Message {{lead}}, which runs this sub-agent": "Message à {{lead}}, qui dirige ce sous-agent",
 	"Goes to its lead, {{lead}}.": "Va à son agent principal, {{lead}}.",
 	"Sent to {{lead}}.": "Envoyé à {{lead}}.",
-	"It reads this at its next step": "Le lira à sa prochaine étape"
+	"It reads this at its next step": "Le lira à sa prochaine étape",
+	"Dismiss notification": "Ignorer la notification",
+	"Put notification back": "Rétablir la notification",
+	"Dismiss. It still waits on you": "Ignorer. Vous attend toujours",
+	"Dismissed. It still waits on you": "Ignorée. Vous attend toujours",
+	"Dismissed {{them}}": "{{them}} ignoré",
+	"Put {{them}} back": "{{them}} rétabli",
+	"put back the notification for": "rétablir la notification de",
+	"Couldn't dismiss {{them}}": "Impossible d'ignorer {{them}}",
+	"Couldn't put {{them}} back": "Impossible de rétablir {{them}}",
+	"{{count, number}} dismissed run still waits_one": "{{count, number}} exécution ignorée attend toujours",
+	"{{count, number}} dismissed run still waits_other": "{{count, number}} exécutions ignorées attendent toujours",
+	"{{count, number}} dismissed run still waits_many": "{{count, number}} exécutions ignorées attendent toujours"
 }

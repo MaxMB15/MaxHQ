@@ -5,9 +5,11 @@
 //! app's notification and what the desktop can do. It's apart from the
 //! sender so it can be tested on any system.
 
-use maxhq_app::notify::Notification;
+use maxhq_app::notify::{Dismissal, Notification};
 
 use super::NotificationPermission;
+#[cfg(any(windows, test))]
+use super::{DISMISS, DISMISS_LABEL};
 
 /// What this desktop's notifications can do.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -68,6 +70,9 @@ pub struct Content {
     /// without asking, so Windows doesn't read this.
     #[cfg_attr(windows, allow(dead_code))]
     pub click: bool,
+    /// Whether it has a Dismiss, as one that waits on you does where its
+    /// buttons come back to the app.
+    pub dismiss: bool,
 }
 
 impl Content {
@@ -94,6 +99,7 @@ impl Content {
             body,
             sound: notification.sound,
             click: abilities.clicks,
+            dismiss: abilities.clicks && Dismissal::of(&notification.id).is_some(),
         }
     }
 }
@@ -141,6 +147,11 @@ pub fn toast_xml(content: &Content) -> String {
         text(subtitle, r#" placement="attribution""#);
     }
     xml.push_str("</binding></visual>");
+    if content.dismiss {
+        xml.push_str(&format!(
+            r#"<actions><action content="{DISMISS_LABEL}" arguments="{DISMISS}"/></actions>"#
+        ));
+    }
     if !content.sound {
         xml.push_str(r#"<audio silent="true"/>"#);
     }
@@ -150,7 +161,7 @@ pub fn toast_xml(content: &Content) -> String {
 
 #[cfg(test)]
 mod tests {
-    use maxhq_protocol::ids::AgentId;
+    use maxhq_protocol::ids::{AgentId, AttentionId};
 
     use super::*;
 
@@ -188,11 +199,19 @@ mod tests {
             body,
             sound,
             click,
+            dismiss,
         } = Content::new(&notification(Some("maxhq on <pc>")), plain);
         assert_eq!(summary, "Fix <the> merge");
         assert_eq!(subtitle, None);
         assert_eq!(body, "Needs your input & more\nmaxhq on <pc>");
         assert!(sound && click);
+        assert!(!dismiss, "it doesn't say what waits on you");
+        let waits = Notification {
+            id: format!("needs-input:{}", AttentionId::derive("attention")),
+            ..notification(None)
+        };
+        assert!(Content::new(&waits, plain).dismiss);
+        assert!(!Content::new(&waits, Abilities::server::<&str>(&[])).dismiss);
 
         let toasts = Abilities {
             shows: true,
@@ -227,6 +246,7 @@ mod tests {
             body: "Needs your input & more".into(),
             sound,
             click: true,
+            dismiss: false,
         }
     }
 
@@ -251,6 +271,18 @@ mod tests {
                 r#"</binding></visual><audio silent="true"/></toast>"#
             )
         );
+    }
+
+    #[test]
+    fn a_toast_that_waits_on_you_has_a_dismiss() {
+        let waits = Content {
+            dismiss: true,
+            ..toast(true, None)
+        };
+        assert!(toast_xml(&waits).ends_with(concat!(
+            r#"</visual><actions><action content="Dismiss" arguments="dismiss"/></actions>"#,
+            "</toast>"
+        )));
     }
 
     #[test]

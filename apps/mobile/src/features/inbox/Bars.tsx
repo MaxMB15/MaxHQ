@@ -87,13 +87,15 @@ export const NoticeBar = ({ bottom, notices }: { bottom: number; notices: InboxN
 			) : notice ? (
 				<View style={styles.notice} accessibilityLiveRegion="polite">
 					<Text style={styles.noticeText}>{notice.text}</Text>
-					<Pressable
-						accessibilityRole="button"
-						onPress={() => undoNotice(notices)}
-						style={styles.undo}
-					>
-						<Text style={styles.undoLabel}>{t("Undo")}</Text>
-					</Pressable>
+					{notice.undoes ? (
+						<Pressable
+							accessibilityRole="button"
+							onPress={() => undoNotice(notices)}
+							style={styles.undo}
+						>
+							<Text style={styles.undoLabel}>{t("Undo")}</Text>
+						</Pressable>
+					) : null}
 				</View>
 			) : null}
 		</View>

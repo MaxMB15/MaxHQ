@@ -3329,5 +3329,16 @@
 	"Message {{lead}}, which runs this sub-agent": "Bericht aan {{lead}}, die deze subagent aanstuurt",
 	"Goes to its lead, {{lead}}.": "Gaat naar zijn hoofdagent, {{lead}}.",
 	"Sent to {{lead}}.": "Verstuurd naar {{lead}}.",
-	"It reads this at its next step": "Leest dit bij zijn volgende stap"
+	"It reads this at its next step": "Leest dit bij zijn volgende stap",
+	"Dismiss notification": "Melding verwerpen",
+	"Put notification back": "Melding terugzetten",
+	"Dismiss. It still waits on you": "Verwerpen. Wacht nog wel op jou",
+	"Dismissed. It still waits on you": "Verworpen. Wacht nog op jou",
+	"Dismissed {{them}}": "{{them}} verworpen",
+	"Put {{them}} back": "{{them}} teruggezet",
+	"put back the notification for": "de melding terugzetten voor",
+	"Couldn't dismiss {{them}}": "Kon {{them}} niet verwerpen",
+	"Couldn't put {{them}} back": "Kon {{them}} niet terugzetten",
+	"{{count, number}} dismissed run still waits_one": "{{count, number}} verworpen run wacht nog",
+	"{{count, number}} dismissed run still waits_other": "{{count, number}} verworpen runs wachten nog"
 }

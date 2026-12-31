@@ -722,6 +722,10 @@ pub enum Request {
         #[serde(default)]
         comment: String,
     },
+    /// Dismisses a run that waits on your review from the bell, the badges
+    /// and the notifications on every device, or puts it back. The run
+    /// still waits.
+    DismissRunGate { gate: RunGateId, dismissed: bool },
     /// Has the device named read a repository's linked PRs again now.
     PullsDue {
         device: DeviceId,
@@ -1506,6 +1510,7 @@ pub enum Response {
     PullAction(ActionOutcome),
     OpenPull(Option<OpenedPull>),
     AnswerRunGate(ActionOutcome),
+    DismissRunGate(ActionOutcome),
     PullsDue(ActionOutcome),
     LinkPull(ActionOutcome),
     UnlinkPull(ActionOutcome),
@@ -1780,6 +1785,7 @@ impl Request {
             Self::PullAction { .. } => "pull_action",
             Self::OpenPull { .. } => "open_pull",
             Self::AnswerRunGate { .. } => "answer_run_gate",
+            Self::DismissRunGate { .. } => "dismiss_run_gate",
             Self::PullsDue { .. } => "pulls_due",
             Self::LinkPull { .. } => "link_pull",
             Self::UnlinkPull { .. } => "unlink_pull",
@@ -2054,6 +2060,7 @@ impl Response {
             Self::PullAction(_) => "pull_action",
             Self::OpenPull(_) => "open_pull",
             Self::AnswerRunGate(_) => "answer_run_gate",
+            Self::DismissRunGate(_) => "dismiss_run_gate",
             Self::PullsDue(_) => "pulls_due",
             Self::LinkPull(_) => "link_pull",
             Self::UnlinkPull(_) => "unlink_pull",
@@ -3041,6 +3048,9 @@ impl<C: Connector> App<C> {
                 answer,
                 comment,
             } => Response::AnswerRunGate(self.answer_run_gate(gate, answer, comment).await?),
+            Request::DismissRunGate { gate, dismissed } => {
+                Response::DismissRunGate(self.dismiss_run_gate(gate, dismissed).await?)
+            }
             Request::PullsDue { device, repo, host } => Response::PullsDue(
                 self.act_on_pulls(device, |key| ClientMessage::PullsDue { key, repo, host })
                     .await?,

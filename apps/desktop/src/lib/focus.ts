@@ -79,3 +79,18 @@ export const useFocusHandOff = (part: RefObject<HTMLElement | null>, to?: () => 
 		};
 	}, [part]);
 };
+
+/**
+ * Puts the focus in the row after `row`, or the one before it at the end, as
+ * `row` is about to go, so a few can go one after another. `find` picks what
+ * takes it there, and `otherwise` does when no row is left.
+ */
+export const focusNextRow = (
+	row: Element | null,
+	find = "button",
+	otherwise: HTMLElement | null = null
+): void => {
+	const near = row?.nextElementSibling ?? row?.previousElementSibling;
+	const to = near?.matches(find) ? near : near?.querySelector(find);
+	(to instanceof HTMLElement ? to : otherwise)?.focus();
+};
