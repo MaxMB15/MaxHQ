@@ -65,6 +65,7 @@ mod drafts;
 // The session manager doesn't call the Claude driver yet.
 #[allow(dead_code)]
 mod drive;
+mod files;
 mod find;
 mod fleet;
 mod folder_trust;
@@ -80,6 +81,7 @@ mod host;
 mod hosts;
 mod hub;
 mod identity;
+mod ignores;
 mod incus;
 mod later;
 mod leases;
@@ -834,6 +836,8 @@ async fn serve(instance: Instance) -> Result<Stopped, RunError> {
         home: maxhq_os::home::home_dir(),
     });
     worktrees::show(&db, &hub);
+    let kept = data.to_owned();
+    tokio::task::spawn_blocking(move || files::mend(&kept));
     spawn_task(
         "the cloned folders' restore",
         clone::restore(hub.clone(), db.clone(), clones, left),

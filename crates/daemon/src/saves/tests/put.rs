@@ -22,9 +22,10 @@ use crate::testing::folder_link;
 const LINE: &str = "maxhq-rewind-test";
 
 /// Every step of a change, for tests that stop or fail it at each.
-const STEPS: [Step; 6] = [
+const STEPS: [Step; 7] = [
     Step::Checked,
     Step::Write,
+    Step::Filled,
     Step::Wrote,
     Step::PutIn,
     Step::Between,
@@ -360,7 +361,7 @@ fn a_file_written_at_the_last_moment_is_never_lost() {
                 // A removed file has no step that writes, and only a disk
                 // that can't exchange has one in between. Windows never can.
                 let passes = match step {
-                    Step::Write | Step::Wrote | Step::PutIn => path != "made/new",
+                    Step::Write | Step::Filled | Step::Wrote | Step::PutIn => path != "made/new",
                     Step::Between => (no_exchange || !EXCHANGES) && path == "edit",
                     Step::Checked | Step::Moved => true,
                 };
@@ -680,8 +681,8 @@ fn a_stop_at_any_step_can_be_finished_or_undone() {
         let steps = ways.map(|way| way.join().unwrap());
         // The one step more is on a disk that can't exchange two files,
         // which Windows never can.
-        let with = if EXCHANGES { 12 } else { 13 };
-        assert_eq!(steps, [with, with, 13, 13]);
+        let with = if EXCHANGES { 14 } else { 15 };
+        assert_eq!(steps, [with, with, 15, 15]);
     });
 }
 

@@ -3534,6 +3534,7 @@ dependencies = [
  "minisign-verify",
  "quick-xml",
  "rcgen",
+ "regex",
  "reqwest",
  "ring",
  "rusqlite",

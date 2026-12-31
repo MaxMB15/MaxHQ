@@ -30,6 +30,7 @@ use tokio::sync::{mpsc, oneshot};
 use tokio::task::{AbortHandle, JoinSet};
 
 use super::accounts::Folders;
+use super::apart::Apart;
 use super::wire::{
     chunks, ended_out, exit_out, framing_in, hello_out, line_out, outcome_out, CHUNK_BUDGET,
     LINE_BUDGET,
@@ -37,12 +38,14 @@ use super::wire::{
 use super::{lease, login_env, work, worktree, Files, Tunnels};
 use crate::changes;
 use crate::drive::claude::{self, own_mcp};
+use crate::files::boxed::{InContainer, InFolder};
 use crate::folder_trust;
 use crate::guestlink::wire::{self, Abort, Outbox, Read, ReadError, Reader, SendError, TokenRate};
 use crate::ports::{processes, Procfs, Scanner};
 use crate::session::clock::BoxFuture;
 use crate::session::holders::{Event, Holders, Launch, SpawnError, WriteError};
 use crate::session::vendors::History;
+use crate::work::boxed::Step;
 
 /// This build's version. The host installs its own build when they differ.
 const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -128,6 +131,8 @@ pub(crate) struct Guest {
     pub(crate) mount: PathBuf,
     /// What takes agents' work into and out of the container.
     pub(crate) steps: Arc<work::Steps>,
+    /// What reads and writes files for the editor.
+    pub(crate) editor: Arc<Apart<InContainer>>,
     /// The guest's data folder, which keeps the pack installers' logs.
     pub(crate) data: PathBuf,
     current: Mutex<Option<Arc<Current>>>,
@@ -159,6 +164,7 @@ impl Guest {
             instance,
             boot_id,
             steps: Arc::new(work::Steps::of(&data, &work, users)),
+            editor: Arc::new(crate::files::boxed::asker(users)),
             work,
             users,
             folders: Folders::container(),
@@ -513,6 +519,9 @@ impl Relay {
             HostToGuest::FindPaths { req, cwd, query } => self.find_paths(req, cwd, query),
             HostToGuest::CheckFiles { req, paths } => self.check_files(req, paths),
             HostToGuest::ReadChanges { req, cwd, ask } => self.read_changes(req, cwd, ask),
+            HostToGuest::Files { req, cwd, top, ask } => {
+                self.files(req, InFolder { cwd, top, ask })
+            }
             HostToGuest::ForkSession { req, fork } => self.fork_session(req, fork),
             HostToGuest::Work { req, step } => self.work(req, step),
             HostToGuest::ListProcesses { req, holder } => self.processes(req, holder),
@@ -925,11 +934,21 @@ impl Relay {
     fn work(&mut self, req: u64, step: WorkStep) {
         let (steps, repo) = (self.guest.steps.clone(), self.current.repo.clone());
         let outbox = self.outbox.clone();
-        let answer = tokio::spawn(async move { steps.ask(repo, step).await });
+        let answer = tokio::spawn(async move { steps.ask(Step { repo, step }).await });
         self.tasks.spawn(async move {
             if let Ok(answer) = answer.await {
                 let _ = outbox.send(&GuestToHost::Worked { req, answer }).await;
             }
+        });
+    }
+
+    /// Answers for the editor, as user `agent`.
+    fn files(&mut self, req: u64, asked: InFolder) {
+        let editor = self.guest.editor.clone();
+        let outbox = self.outbox.clone();
+        self.tasks.spawn(async move {
+            let answer = Box::new(editor.ask(asked).await);
+            let _ = outbox.send(&GuestToHost::Filed { req, answer }).await;
         });
     }
 

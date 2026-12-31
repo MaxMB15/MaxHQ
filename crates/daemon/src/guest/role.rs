@@ -318,6 +318,7 @@ pub fn main(args: &[&str]) -> Option<ExitCode> {
         ["github-token"] => github_token(),
         ["gitlab-token"] => gitlab_token(),
         ["glab", command @ ..] if !command.is_empty() => glab(command),
+        ["files"] => crate::files::boxed::main(),
         ["work", dir, work] => crate::work::boxed::main(Path::new(dir), Path::new(work)),
         _ => return None,
     })

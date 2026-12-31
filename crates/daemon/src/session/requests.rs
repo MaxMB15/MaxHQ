@@ -197,6 +197,10 @@ impl Manager {
                 self.read_changes(conn, *key, *agent, ask.clone());
                 return;
             }
+            ClientMessage::Files { key, at, top, ask } => {
+                self.files(conn, *key, *at, top.clone(), ask.clone());
+                return;
+            }
             ClientMessage::ReadSavedFiles { key, device } => {
                 self.read_saved(conn, *key, *device);
                 return;

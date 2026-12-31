@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Max Boksem
 
-// The window: the header, the sidebar with the sub-agent panel beside it
-// when one is open, the main area, the status bar, the new-agent form, the
+// The window: the header, the sidebar with the sub-agent panel or the
+// editor's files beside it when one is open, the main area, the status bar, the new-agent form, the
 // command palette, the list of keyboard shortcuts and a tour while one runs.
 // An error in the sidebar, the panel or the main area stays in its spot,
 // and one anywhere else takes the window until you try again.
@@ -22,6 +22,7 @@ import { ErrorBoundary } from "@/components/error-boundary";
 import { CutTextHost } from "@/components/ui/cut-text";
 import { CountingQuestion } from "@/counting/question";
 import { createSource, type DataSource } from "@/data";
+import { EditorColumn } from "@/editor/column";
 import { Header } from "@/header/header";
 import { NoMicrophoneDialog, SpeechModelDialog } from "@/speech/dialog";
 import { RestartListHost } from "@/header/restart-list";
@@ -85,7 +86,9 @@ export const Shell = () => {
 				<SidebarFrame>
 					<Sidebar />
 				</SidebarFrame>
-				<SubAgents />
+				<EditorColumn>
+					<SubAgents />
+				</EditorColumn>
 				<main
 					aria-label={mode === "projects" ? t("Agent") : t("Device")}
 					className="min-w-0 flex-[1_1_480px] bg-canvas"

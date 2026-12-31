@@ -21,6 +21,7 @@ import {
 	type WorkflowMessage,
 	type WorkflowUpdate,
 } from "../bindings";
+import { fileCalls } from "../editor/files";
 import { folderCalls } from "../folders/requests";
 import { openRouterCalls } from "../local-models/openrouter";
 import { noticeCalls } from "../notices/requests";
@@ -263,6 +264,7 @@ export const requestCalls = (ask: Ask): Omit<DataSource, PlatformCalls> => ({
 	...terminalCalls(ask),
 	...sessionCalls(ask),
 	...folderCalls(ask),
+	...fileCalls(ask),
 	...noticeCalls(ask),
 	...cursorRuleCalls(ask),
 	...cleanUpCalls(ask),

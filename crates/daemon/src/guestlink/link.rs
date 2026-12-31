@@ -470,6 +470,7 @@ impl Link {
             | GuestToHost::FoundPaths { req, .. }
             | GuestToHost::FilesChecked { req, .. }
             | GuestToHost::ChangesRead { req, .. }
+            | GuestToHost::Filed { req, .. }
             | GuestToHost::SessionForked { req, .. }
             | GuestToHost::Worked { req, .. }
             | GuestToHost::Ignored { req, .. }

@@ -35,6 +35,7 @@ import { watchReviews } from "@/changes/state";
 import { useComposerNative } from "@/composer/native";
 import { watchDocumentTyping, watchTypingPrefs } from "@/composer/typing-prefs";
 import { watchDrafts } from "@/composer/saved-drafts";
+import { watchEditor } from "@/editor/watch";
 import { watchDispatcherPrefs } from "@/header/dispatcher-prefs";
 import { watchShown } from "@/layout/shown";
 import { watchDockBadge } from "@/native/dock-badge";
@@ -153,6 +154,8 @@ export const ServicesProvider = ({
 	useEffect(() => watchPrefs(services), [services]);
 
 	useEffect(() => watchEditorPrefs(services), [services]);
+
+	useEffect(() => watchEditor(services), [services]);
 
 	useEffect(() => watchTypingPrefs(services), [services]);
 

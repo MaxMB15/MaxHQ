@@ -8,13 +8,16 @@
 //! huge folder still answers quickly. Nothing is kept between searches.
 
 use std::path::{Component, Path};
+use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use ignore::WalkBuilder;
 use maxhq_core::find::PathRanker;
+use maxhq_core::{fs_ext, git};
 use maxhq_protocol::find::{PathKind, PathMatch, MAX_PATH_MATCHES};
 
 use crate::guarded::guarded;
+use crate::ignores::Ignores;
 
 /// The most entries one search looks at.
 const MAX_VISITS: usize = 100_000;
@@ -65,18 +68,37 @@ fn find_paths_from(
     // picked as the agent's folder is walked as any other.
     let picked = guarded(root, home);
     let home = home.map(Path::to_path_buf);
+    // What git ignores goes by the patterns of the whole checkout.
+    let real = fs_ext::canonicalize(root).map_err(|err| err.to_string())?;
+    let top = git::find_checkout(&real).map_or_else(|| real.clone(), |found| found.root);
+    let mut above = relative(&top, &real).unwrap_or_default();
+    let ignores = Ignores::new(Some(top)).starting_in(&above);
+    if !above.is_empty() {
+        above.push('/');
+    }
+    let (ignores, from) = (Mutex::new(ignores), root.to_owned());
     let walk = WalkBuilder::new(root)
-        .hidden(false)
-        .git_ignore(true)
-        .git_global(true)
-        .git_exclude(true)
-        // A folder that isn't a checkout still has its .gitignore honored.
-        .require_git(false)
+        // [`Ignores`] says what's ignored, since the walk itself would open
+        // anything called `.gitignore`.
+        .standard_filters(false)
         .follow_links(false)
         .max_depth(Some(depth))
         .filter_entry(move |entry| {
+            if entry.depth() == 0 {
+                return true;
+            }
+            let ignored = || {
+                let Some(mut path) = relative(&from, entry.path()) else {
+                    return false;
+                };
+                path.insert_str(0, &above);
+                let folder = entry.file_type().is_some_and(|kind| kind.is_dir());
+                let mut ignores = ignores.lock().unwrap_or_else(PoisonError::into_inner);
+                ignores.ignored(&path, folder)
+            };
             entry.file_name() != ".git"
-                && (picked || entry.depth() == 0 || !guarded(entry.path(), home.as_deref()))
+                && (picked || !guarded(entry.path(), home.as_deref()))
+                && !ignored()
         })
         .build();
     let started = Instant::now();
@@ -112,15 +134,11 @@ fn find_paths_from(
 /// `path` relative to `root`, with `/` between parts. None for a name
 /// that isn't UTF-8.
 fn relative(root: &Path, path: &Path) -> Option<String> {
-    let rest = path.strip_prefix(root).ok()?;
-    let mut parts = Vec::new();
-    for part in rest.components() {
-        match part {
-            Component::Normal(name) => parts.push(name.to_str()?),
-            _ => return None,
-        }
+    let rest = path.strip_prefix(root).ok()?.to_str()?;
+    if cfg!(windows) {
+        return Some(rest.replace('\\', "/"));
     }
-    (!parts.is_empty()).then(|| parts.join("/"))
+    Some(rest.to_owned())
 }
 
 /// Checks paths a guest found, since the host trusts nothing from it: at
@@ -235,6 +253,46 @@ mod tests {
         let dir = tree();
         assert!(find_paths(&dir.path().join("nothing"), "x").is_err());
         assert!(find_paths(Path::new("relative/to"), "x").is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn patterns_that_arent_in_a_plain_file_are_passed_over() {
+        let dir = tree();
+        let elsewhere = TempDir::new();
+        fs::write(elsewhere.path().join("patterns"), "docs/\n").unwrap();
+        let ignores = dir.path().join(".gitignore");
+        fs::remove_file(&ignores).unwrap();
+        // It could lead to a file without an end.
+        std::os::unix::fs::symlink(elsewhere.path().join("patterns"), &ignores).unwrap();
+        let found = find_paths(dir.path(), "notes").unwrap();
+        assert_eq!(
+            paths(&found),
+            ["docs/notes.md"],
+            "git follows no link either"
+        );
+
+        // Reading a pipe waits for good.
+        let pipe = dir.path().join("docs/.gitignore");
+        let made = std::process::Command::new("mkfifo").arg(&pipe).status();
+        assert!(made.unwrap().success());
+        let (tx, rx) = std::sync::mpsc::channel();
+        let root = dir.path().to_owned();
+        std::thread::spawn(move || tx.send(find_paths(&root, "notes")));
+        let found = rx.recv_timeout(Duration::from_secs(10));
+        assert_eq!(paths(&found.expect("it ends").unwrap()), ["docs/notes.md"]);
+    }
+
+    #[test]
+    fn patterns_above_the_agents_folder_count_but_not_for_the_folder_itself() {
+        let dir = tree();
+        let root = dir.path();
+        fs::write(root.join(".gitignore"), "/target/\n*.log\n").unwrap();
+        fs::create_dir_all(root.join(".git/refs")).unwrap();
+        fs::write(root.join(".git/HEAD"), "ref: refs/heads/main\n").unwrap();
+        fs::write(root.join("target/debug/main.log"), "x").unwrap();
+        let found = find_paths(&root.join("target"), "main").unwrap();
+        assert_eq!(paths(&found), ["debug/main"]);
     }
 
     #[test]

@@ -47,6 +47,7 @@ use maxhq_client::{
 };
 use maxhq_protocol::attention::{AnswerOutcome, AttentionAnswer};
 use maxhq_protocol::context::InlineRef;
+use maxhq_protocol::files::FilesAt;
 use maxhq_protocol::ids::{
     AccountId, AgentId, AttentionId, DeviceId, ForwardId, IdempotencyKey, LinkId, PortId,
     TerminalId, TransferId, WorkspaceId,
@@ -2751,6 +2752,10 @@ fn action_targets(merge: &Merge, action: &ClientMessage) -> Result<Vec<Target>, 
         | ClientMessage::RestartCli { agent, .. }
         | ClientMessage::ClearRunaway { agent, .. }
         | ClientMessage::DismissMcp { agent, .. }
+        | ClientMessage::Files {
+            at: FilesAt::Agent { agent },
+            ..
+        }
         | ClientMessage::FindGitItems { agent, .. }
         | ClientMessage::ExcerptAgent { agent, .. }
         | ClientMessage::FindInTimeline { agent, .. }
@@ -2788,6 +2793,10 @@ fn action_targets(merge: &Merge, action: &ClientMessage) -> Result<Vec<Target>, 
         | ClientMessage::ListIgnoredFiles { workspace, .. }
         | ClientMessage::FetchFiles { workspace, .. }
         | ClientMessage::PlaceStaged { workspace, .. }
+        | ClientMessage::Files {
+            at: FilesAt::Workspace { workspace },
+            ..
+        }
         | ClientMessage::CloneCancel { workspace, .. }
         | ClientMessage::CloneRetry { workspace, .. }
         | ClientMessage::CloneRemove { workspace, .. } => {
@@ -3154,6 +3163,7 @@ pub(crate) mod tests {
     use maxhq_protocol::attention::{AttentionEvent, AttentionKind};
     use maxhq_protocol::changes::ChangesRead;
     use maxhq_protocol::conversations::ConversationSearch;
+    use maxhq_protocol::files::FilesAnswer;
     use maxhq_protocol::find::{AgentExcerpt, GitItemSearch};
     use maxhq_protocol::ids::ProjectId;
     use maxhq_protocol::ids::{AdmissionId, ClientId, NetworkId, WorkspaceId};
@@ -3593,6 +3603,12 @@ pub(crate) mod tests {
                 ClientMessage::CleanUp { .. } => (
                     record.acts.pop_front().or(Some(ActionOutcome::CleanUp {
                         list: Box::default(),
+                    })),
+                    false,
+                ),
+                ClientMessage::Files { .. } => (
+                    record.acts.pop_front().or(Some(ActionOutcome::Files {
+                        answer: Box::new(FilesAnswer::Done),
                     })),
                     false,
                 ),

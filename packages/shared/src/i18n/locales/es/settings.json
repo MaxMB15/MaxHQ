@@ -1760,5 +1760,19 @@
 	"Drafts of commit messages": "Borradores de mensajes de commit",
 	"Who writes when you click Draft in a commit or a pull request. The model in macOS is free and private. An account uses its smallest model and counts toward your plan. You always read the text before it's used.": "Quién escribe cuando haces clic en Borrador en un commit o una pull request. El modelo de macOS es gratis y privado. Una cuenta usa su modelo más pequeño y cuenta para tu plan. Siempre lees el texto antes de que se use.",
 	"It can run more than this shows. Read {{file}} before you add it.": "Puede ejecutar más de lo que se muestra. Lee {{file}} antes de añadirlo.",
-	"Telemetry, analytics, statistics, tracking": "Telemetría, analítica, estadísticas, seguimiento"
+	"Telemetry, analytics, statistics, tracking": "Telemetría, analítica, estadísticas, seguimiento",
+	"Save by itself": "Guardar solo",
+	"When a file you change here saves. Until it does, its tab has a dot, and the agents don't see your change.": "Cuándo se guarda un archivo que cambias aquí. Hasta entonces, su pestaña tiene un punto y los agentes no ven tu cambio.",
+	"When I say so": "Cuando yo lo diga",
+	"A second after I stop typing": "Un segundo después de escribir",
+	"When I leave the file": "Al salir del archivo",
+	"Text size": "Tamaño del texto",
+	"How large the text of a file is, in pixels.": "El tamaño del texto de un archivo, en píxeles.",
+	"Tab size": "Tamaño de tabulación",
+	"How many spaces wide a tab is, in a file whose own lines don't say. The line under a file changes it for that file.": "Cuántos espacios ocupa una tabulación, en un archivo cuyas líneas no lo dicen. La línea bajo un archivo lo cambia para ese archivo.",
+	"Wrap long lines": "Ajustar líneas largas",
+	"Shows a long line over several, in place of scrolling sideways.": "Muestra una línea larga en varias, en vez de desplazarse de lado.",
+	"Minimap": "Minimapa",
+	"A small picture of the whole file at its right, to scroll by.": "Una imagen pequeña de todo el archivo a su derecha, para desplazarte.",
+	"Auto-save, font, code, files": "Guardado automático, fuente, código, archivos"
 }

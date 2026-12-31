@@ -58,9 +58,19 @@ impl Stat {
         Some(self.0.st_uid)
     }
 
+    /// Whether its owner may not write it.
+    pub fn read_only(&self) -> bool {
+        !Mode::from_raw_mode(self.0.st_mode).contains(Mode::WUSR)
+    }
+
     /// Whether any of its execute bits is set.
     pub fn executable(&self) -> bool {
         Mode::from_raw_mode(self.0.st_mode).intersects(Mode::XUSR | Mode::XGRP | Mode::XOTH)
+    }
+
+    /// Its mode's nine lowest bits, or none on a system without modes.
+    pub fn mode(&self) -> Option<u32> {
+        Some(u32::from(self.0.st_mode) & 0o777)
     }
 
     /// What changes when the file does.
@@ -242,26 +252,49 @@ pub fn stat_file(file: &File) -> io::Result<Stat> {
     Ok(Stat(rustix::fs::fstat(file)?))
 }
 
-/// `renameat`, which replaces what's at `to` whatever `_replace` says.
-pub fn rename(
+/// `renameat`, which replaces what's at `to`.
+pub fn rename(from_dir: &Handle, from: &OsStr, to_dir: &Handle, to: &OsStr) -> io::Result<()> {
+    Ok(rustix::fs::renameat(from_dir, from, to_dir, to)?)
+}
+
+/// Renames `from` to `to` in `to_dir` unless `to` is taken.
+pub fn rename_new(from_dir: &Handle, from: &OsStr, to_dir: &Handle, to: &OsStr) -> io::Result<()> {
+    match rustix::fs::renameat_with(from_dir, from, to_dir, to, RenameFlags::NOREPLACE) {
+        Err(err) if flag_missing(err) => rename_new_by_hand(from_dir, from, to_dir, to),
+        renamed => Ok(renamed?),
+    }
+}
+
+/// [`rename_new`] on a disk that doesn't know how.
+fn rename_new_by_hand(
     from_dir: &Handle,
     from: &OsStr,
     to_dir: &Handle,
     to: &OsStr,
-    _replace: bool,
 ) -> io::Result<()> {
-    Ok(rustix::fs::renameat(from_dir, from, to_dir, to)?)
-}
-
-/// Renames `from` to `to` in `dir` unless `to` is taken.
-pub fn rename_new(dir: &Handle, from: &OsStr, to: &OsStr) -> io::Result<()> {
-    match rustix::fs::renameat_with(dir, from, dir, to, RenameFlags::NOREPLACE) {
-        Err(err) if flag_missing(err) => {}
-        renamed => return Ok(renamed?),
+    // A folder has no second name, but it only ever replaces an empty one.
+    if stat(from_dir, from)?.kind() == FileType::Directory {
+        return rename_if_free(from_dir, from, to_dir, to);
     }
     // A second name fails on a taken one too, and then the first one goes.
-    rustix::fs::linkat(dir, from, dir, to, AtFlags::empty())?;
-    Ok(rustix::fs::unlinkat(dir, from, AtFlags::empty())?)
+    match rustix::fs::linkat(from_dir, from, to_dir, to, AtFlags::empty()) {
+        Ok(()) => Ok(rustix::fs::unlinkat(from_dir, from, AtFlags::empty())?),
+        // Linux says a disk without them doesn't permit it.
+        Err(err) if flag_missing(err) || err == Errno::PERM => {
+            rename_if_free(from_dir, from, to_dir, to)
+        }
+        Err(err) => Err(err.into()),
+    }
+}
+
+/// Renames `from` to `to` in `to_dir` once a look finds nothing there. It's
+/// for exFAT and the like, which can't do both in one step.
+fn rename_if_free(from_dir: &Handle, from: &OsStr, to_dir: &Handle, to: &OsStr) -> io::Result<()> {
+    match stat(to_dir, to) {
+        Err(err) if missing(&err) => rename(from_dir, from, to_dir, to),
+        Err(err) => Err(err),
+        Ok(_) => Err(Errno::EXIST.into()),
+    }
 }
 
 /// Swaps two names in `dir`. False where the system or the disk can't.
@@ -387,4 +420,43 @@ pub fn name_taken(err: &io::Error) -> bool {
 /// Unix makes any link it's asked for.
 pub fn cannot_link(_err: &io::Error) -> bool {
     false
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+
+    use super::*;
+    use crate::testing::TempDir;
+
+    #[test]
+    fn a_new_name_is_never_taken_on_a_disk_that_cant_say_so() {
+        let temp = TempDir::new();
+        let root = temp.path();
+        for folder in ["a", "b", "full"] {
+            fs::create_dir(root.join(folder)).unwrap();
+        }
+        fs::write(root.join("a/file"), "mine").unwrap();
+        fs::write(root.join("b/file"), "theirs").unwrap();
+        fs::write(root.join("full/in"), "in").unwrap();
+        let (a, b) = (open_dir(&root.join("a")), open_dir(&root.join("b")));
+        let (a, b, top) = (a.unwrap(), b.unwrap(), open_dir(root).unwrap());
+        let by_hand = |from_dir, from: &str, to_dir, to: &str| {
+            rename_new_by_hand(from_dir, from.as_ref(), to_dir, to.as_ref())
+        };
+        let taken = by_hand(&a, "file", &b, "file").unwrap_err();
+        assert_eq!(taken.kind(), io::ErrorKind::AlreadyExists);
+        by_hand(&a, "file", &b, "other").unwrap();
+        assert!(!root.join("a/file").exists());
+        assert_eq!(fs::read(root.join("b/other")).unwrap(), b"mine");
+        // Some disks have no second names either.
+        let taken = rename_if_free(&b, "other".as_ref(), &b, "file".as_ref()).unwrap_err();
+        assert_eq!(taken.kind(), io::ErrorKind::AlreadyExists);
+        rename_if_free(&b, "other".as_ref(), &a, "file".as_ref()).unwrap();
+        assert_eq!(fs::read(root.join("a/file")).unwrap(), b"mine");
+        let taken = by_hand(&top, "full", &b, "file").unwrap_err();
+        assert_eq!(taken.kind(), io::ErrorKind::AlreadyExists);
+        by_hand(&top, "full", &a, "full").unwrap();
+        assert_eq!(fs::read(root.join("a/full/in")).unwrap(), b"in");
+    }
 }

@@ -5,6 +5,7 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import App from "@/App";
+import { LAST_EDITOR_KEY } from "@/agent-view/editor-prefs";
 import { mockSource } from "@/data/mock-source";
 import type { Agent } from "@maxhq/shared/bindings";
 import type { DataSource } from "@maxhq/shared/data/source";
@@ -424,6 +425,7 @@ describe("the row menu", () => {
 	});
 
 	it("copies one agent's folder path, branch and session ID, and opens its folder", async () => {
+		localStorage.setItem(LAST_EDITOR_KEY, "cursor");
 		const writeText = vi.fn().mockResolvedValue(undefined);
 		Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
 		try {
@@ -471,6 +473,7 @@ describe("the row menu", () => {
 	});
 
 	it("asks about the SSH setup once the menu closes, then opens the editor", async () => {
+		localStorage.setItem(LAST_EDITOR_KEY, "cursor");
 		const { source } = renderApp();
 		const openInEditor = vi.spyOn(source, "openInEditor");
 		const menu = await menuFor(/Stop times cache/);

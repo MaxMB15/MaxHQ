@@ -70,7 +70,7 @@ describe("the Open in card", () => {
 		const page = await openEditorSettings();
 		const picker = page.getByRole("combobox", { name: "Default editor, Last used" });
 		expect(page.getByText(/None hides the buttons/)).toBeInTheDocument();
-		expect(await options(picker)).toEqual(["Last used", "Cursor", "VS Code", "None"]);
+		expect(await options(picker)).toEqual(["Last used", "MaxHQ", "Cursor", "VS Code", "None"]);
 		// The open list takes the Esc, as it would with the picker focused.
 		fireEvent.keyDown(screen.getByRole("listbox"), { key: "Escape" });
 

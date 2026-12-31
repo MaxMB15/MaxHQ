@@ -166,6 +166,28 @@ export const fileLinesMarkdown = (
 	return quotedMarkdown(path, rangeText(String(first), String(last)), lines, "");
 };
 
+// A comment on a file's own lines compares with nothing.
+const ON_FILE = "";
+
+/** Lines of a file, `first` the number of the first one, for a comment on them. */
+export const fileLinesTarget = (
+	path: string,
+	first: number,
+	lines: readonly string[]
+): CommentTarget => {
+	const last = first + lines.length - 1;
+	return {
+		path,
+		range: { start: { side: "new", line: first }, end: { side: "new", line: last } },
+		quote: lines.map((line) => SIGN.context + line),
+		lines: rangeText(String(first), String(last)),
+		from: null,
+		stamp: null,
+		against: ON_FILE,
+		base: null,
+	};
+};
+
 /** Comments as the Markdown of a message, in the order of their files and lines. */
 export const commentsMarkdown = (comments: readonly LineComment[]): string =>
 	inOrder(comments).map(commentMarkdown).join("\n\n");
@@ -203,6 +225,8 @@ export const sitsIn = (target: CommentTarget, path: string, held: HeldPatch): bo
  * it leaves out has no changes now, so the comment stays as it was then.
  */
 const changedIn = (comment: LineComment, changes: Changes): boolean => {
+	// One on a file's own lines says nothing of what a diff shows.
+	if (comment.against === ON_FILE) return comment.changed;
 	const file = changes.files.find((one) => one.path === comment.path);
 	const sameView = comment.base === changes.base;
 	if (file) {

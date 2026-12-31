@@ -26,11 +26,14 @@ use maxhq_core::prove::{self, Challenge, Kind, Statement};
 use maxhq_hold::{Detach, Dirs, Event, Framing, Holds, Launch, TermLaunch, WriteOutcome};
 use maxhq_protocol::agents::ClientRole;
 use maxhq_protocol::cursor_rules::{CursorRuleCall, CursorRules};
+use maxhq_protocol::files::{FileSide, FilesAnswer, FilesAsk, FilesAt, LineEdit};
 use maxhq_protocol::frame::{self, Frame, FrameDecoder};
-use maxhq_protocol::ids::{AgentId, ClientId, IdempotencyKey, LinkId, SessionId, TerminalId};
+use maxhq_protocol::ids::{
+    AgentId, ClientId, FileDeleteId, IdempotencyKey, LinkId, SessionId, TerminalId,
+};
 use maxhq_protocol::link::{DeviceLink, LinkState, Route};
 use maxhq_protocol::message::{ActionOutcome, ClientHello, ClientInfo, ServerHello};
-use maxhq_protocol::model::Device;
+use maxhq_protocol::model::{Device, WorkspaceLocation};
 use maxhq_protocol::state::{Entity, EntityKey, Replica};
 use maxhq_protocol::terminal::{TerminalKind, TerminalStatus};
 use maxhq_protocol::time::Timestamp;
@@ -808,6 +811,81 @@ fn a_phone_pairs_with_a_test_instance_over_loopback_and_may_do_everything() {
         1
     );
     assert!(!world.0.join("home/.ssh").exists());
+
+    // The core opens, writes and deletes files of a checkout there, as the
+    // app's editor does.
+    let repo = world.0.join("repo");
+    fs::create_dir_all(repo.join(".git/objects")).unwrap();
+    fs::create_dir_all(repo.join(".git/refs")).unwrap();
+    fs::write(repo.join(".git/HEAD"), "ref: refs/heads/main\n").unwrap();
+    let remote = "[remote \"origin\"]\n\turl = https://git.example.com/me/app.git\n";
+    fs::write(repo.join(".git/config"), remote).unwrap();
+    fs::write(repo.join("a.txt"), "one\r\ntwo\r\n").unwrap();
+    let ask = |request| futures::executor::block_on(core.request(request));
+    ask(Request::AddProjectFolder {
+        device: device.id,
+        path: repo.display().to_string(),
+    })
+    .expect("the device looks at the folder");
+    let workspace = || {
+        let Ok(Response::ViewSnapshot(snapshot)) = ask(Request::ViewSnapshot) else {
+            return None;
+        };
+        snapshot.entities.iter().find_map(|entity| match entity {
+            Entity::Workspace(each) => match &each.location {
+                WorkspaceLocation::Folder { path } if path.ends_with("/repo") => Some(each.id),
+                _ => None,
+            },
+            _ => None,
+        })
+    };
+    wait_for("the workspace", || workspace().is_some());
+    let at = FilesAt::Workspace {
+        workspace: workspace().expect("it was there"),
+    };
+    let files_in = |top: Option<String>, what: FilesAsk| {
+        let asked = Request::Files { at, top, ask: what };
+        match ask(asked) {
+            Ok(Response::Files(Some(answer))) => *answer,
+            other => panic!("expected an answer, got {other:?}"),
+        }
+    };
+    let FilesAnswer::Opened { root } = files_in(None, FilesAsk::Open) else {
+        panic!("expected it open");
+    };
+    let files = |what: FilesAsk| files_in(Some(root.path.clone()), what);
+    let FilesAnswer::Read { part } = files(FilesAsk::Read {
+        path: "a.txt".into(),
+        side: FileSide::Disk,
+        from: 0,
+        version: None,
+        secret: false,
+    }) else {
+        panic!("expected the file");
+    };
+    assert_eq!(part.text, "one\ntwo\n");
+    let written = files(FilesAsk::Write {
+        path: "a.txt".into(),
+        base: Some(part.facts.version),
+        edits: vec![LineEdit {
+            from: 1,
+            to: 2,
+            lines: vec!["TWO".into()],
+        }],
+    });
+    assert!(
+        matches!(written, FilesAnswer::Written { .. }),
+        "{written:?}"
+    );
+    let text = || fs::read_to_string(repo.join("a.txt"));
+    assert_eq!(text().unwrap(), "one\r\nTWO\r\n");
+    let undo = FileDeleteId::generate();
+    let paths = vec!["a.txt".into()];
+    let deleted = files(FilesAsk::Delete { paths, undo });
+    assert_eq!(deleted, FilesAnswer::Done);
+    assert!(text().is_err());
+    assert_eq!(files(FilesAsk::Undelete { undo }), FilesAnswer::Done);
+    assert_eq!(text().unwrap(), "one\r\nTWO\r\n");
     assert!(!data_dir(&world).exists());
     drop(core);
 }
@@ -854,7 +932,8 @@ fn the_process_that_moves_work_packs_it_and_ends_with_its_input() {
     let mut to = process.stdin.take().unwrap();
     let mut from = BufReader::new(process.stdout.take().unwrap());
     let mut ask = |req: u64, step: serde_json::Value| {
-        let asked = serde_json::json!({"req": req, "repo": null, "step": step});
+        let ask = serde_json::json!({"repo": null, "step": step});
+        let asked = serde_json::json!({"req": req, "ask": ask});
         writeln!(to, "{asked}").unwrap();
         let mut line = String::new();
         from.read_line(&mut line).unwrap();
@@ -886,6 +965,38 @@ fn the_process_that_moves_work_packs_it_and_ends_with_its_input() {
         thread::sleep(Duration::from_millis(20));
     };
     assert!(ended.success());
+}
+
+#[test]
+fn the_process_that_reads_files_for_the_editor_answers_a_line_each() {
+    let world = World::new();
+    let folder = world.0.join("folder");
+    fs::create_dir_all(&folder).unwrap();
+    fs::write(folder.join("a.txt"), "one\n").unwrap();
+    let top = maxhq_core::fs_ext::canonicalize(&folder).unwrap();
+    let mut process = world
+        .maxd(&["guest", "files"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("it starts");
+    let mut to = process.stdin.take().unwrap();
+    let mut from = std::io::BufReader::new(process.stdout.take().unwrap());
+    let mut ask = |path: &str| {
+        let ask = serde_json::json!({"kind": "read", "path": path, "from": 0, "version": null});
+        let ask = serde_json::json!({"cwd": folder, "top": top, "ask": ask});
+        writeln!(to, "{}", serde_json::json!({"req": 7, "ask": ask})).unwrap();
+        let mut line = String::new();
+        std::io::BufRead::read_line(&mut from, &mut line).unwrap();
+        let said: serde_json::Value = serde_json::from_str(&line).expect("it answers in JSON");
+        assert_eq!(said["req"], 7);
+        said["answer"].clone()
+    };
+    assert_eq!(ask("a.txt")["part"]["text"], "one\n");
+    assert_eq!(ask("../maxd.sock")["why"], "outside");
+    drop(to);
+    assert!(process.wait().unwrap().success());
 }
 
 #[test]

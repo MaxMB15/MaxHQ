@@ -46,6 +46,17 @@ const fixedOf = perSource<Services, KeptPref<FixedEditor>>(() =>
 	})
 );
 
+/** What MaxHQ's own editor goes by among the editors. */
+export const MAXHQ_EDITOR = "maxhq";
+
+/** Whether files open in MaxHQ's own editor, as they do until you pick another. */
+export const opensInMaxhq = (services: Services): boolean => {
+	const { fixed } = fixedOf(services).store.getState();
+	if (fixed.kind !== "last") return fixed.kind === "editor" && fixed.id === MAXHQ_EDITOR;
+	const { last } = lastOf(services).store.getState();
+	return last === null || last === "" || last === MAXHQ_EDITOR;
+};
+
 /** Records the editor a pick opened. */
 export const setLast = (services: Services, last: string): void => lastOf(services).set({ last });
 

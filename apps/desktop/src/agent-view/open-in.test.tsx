@@ -7,7 +7,12 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { type Services, ServicesProvider, useServices } from "@/app/services";
 import { panesOf } from "@/layout/panes";
-import type { Agent, Entity, SshIncludeState } from "@maxhq/shared/bindings";
+import {
+	type Agent,
+	EDITOR_SINCE,
+	type Entity,
+	type SshIncludeState,
+} from "@maxhq/shared/bindings";
 import type { ActionResult, CommandResult, DataSource, Editors } from "@maxhq/shared/data/source";
 import { type DefaultEditor, editorReach, writeDefaultEditor } from "@maxhq/shared/editor/open";
 import { FixedNow } from "@maxhq/shared/lib/clock";
@@ -20,6 +25,7 @@ import { type RowContext, RowProvider } from "@maxhq/shared/agent-view/context";
 import { clearKept } from "@maxhq/shared/agent-view/kept";
 import { AgentHeader } from "./header";
 import { ItemBodyView } from "./item-row";
+import { useColumn } from "@/editor/column-store";
 import { DEFAULT_EDITOR_KEY, LAST_EDITOR_KEY } from "./editor-prefs";
 
 afterEach(() => {
@@ -174,11 +180,12 @@ const wrap = (source: DataSource, children: ReactNode) =>
 const showHeader = (source: DataSource, shown: Agent = AGENT) =>
 	wrap(source, <AgentHeader agent={shown} />);
 
-/** Opens the chevron's menu and returns its only item. */
+/** Opens the chevron's menu, which lists MaxHQ's own editor first, and returns its other item. */
 const chooseEditor = async () => {
 	fireEvent.click(await screen.findByRole("button", { name: "Choose editor" }));
-	const [only, ...rest] = await screen.findAllByRole("menuitem");
-	if (!only || rest.length > 0) throw new Error("The menu should list one editor");
+	const [own, only, ...rest] = await screen.findAllByRole("menuitem");
+	expect(own).toHaveTextContent("Open in MaxHQ");
+	if (!only || rest.length > 0) throw new Error("The menu should list one more editor");
 	return only;
 };
 
@@ -631,6 +638,50 @@ describe("a file row for a file the viewer shows", () => {
 	});
 });
 
+describe("MaxHQ's own editor", () => {
+	// This Mac's maxd as one that opens files.
+	const withFiles = () => {
+		const source = fakeSource();
+		const entities = world().map((e) =>
+			e.entity === "device_link" && e.id === "mac" ? { ...e, protocol: EDITOR_SINCE } : e
+		);
+		return Object.assign(source, { snapshot: async () => ({ seq: 1, entities }) });
+	};
+	// The column's checkout, once it's open.
+	const Column = () => {
+		const { open, at } = useColumn(useServices());
+		return <p>{open && at?.kind === "agent" ? `Files of ${at.agent}` : "No files"}</p>;
+	};
+	const showBoth = (source: DataSource) =>
+		wrap(
+			source,
+			<>
+				<AgentHeader agent={AGENT} />
+				<Column />
+			</>
+		);
+
+	it("is what the button opens until you pick another", async () => {
+		const source = withFiles();
+		showBoth(source);
+		fireEvent.click(await screen.findByRole("button", { name: "Open in MaxHQ" }));
+		expect(await screen.findByText("Files of a1")).toBeInTheDocument();
+		expect(source.openInEditor).not.toHaveBeenCalled();
+		expect(localStorage.getItem(LAST_EDITOR_KEY)).toBe("maxhq");
+	});
+
+	it("comes first in the list, and leaves the button to the one used last", async () => {
+		localStorage.setItem(LAST_EDITOR_KEY, "vscode");
+		showBoth(withFiles());
+		await screen.findByRole("button", { name: "Open in VS Code" });
+		fireEvent.click(await screen.findByRole("button", { name: "Choose editor" }));
+		const items = await screen.findAllByRole("menuitem");
+		expect(items.map((item) => item.textContent)).toEqual(["Open in MaxHQ", "Open in Cursor"]);
+		fireEvent.click(items[0]!);
+		expect(await screen.findByText("Files of a1")).toBeInTheDocument();
+	});
+});
+
 describe("a narrow header", () => {
 	// A ResizeObserver that reports every element it watches as this wide.
 	const reportWidth = (width: number) => {
@@ -701,10 +752,11 @@ describe("the header's ways into the agent's shell", () => {
 		fireEvent.click(await screen.findByRole("button", { name: "Choose editor" }));
 		const items = await screen.findAllByRole("menuitem");
 		expect(items.map((item) => item.textContent)).toEqual([
+			"Open in MaxHQUpdate maxd on Mac to open files here.",
 			"Open in VS Code",
 			expect.stringMatching(/^TerminalThe agent's shell, in .+ on Mac/),
 		]);
-		fireEvent.click(items[1]!);
+		fireEvent.click(items[2]!);
 
 		await waitFor(() =>
 			expect(sessionCd).toHaveBeenCalledExactlyOnceWith("a1", "/Users/someone/code/comet")

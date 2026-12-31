@@ -128,6 +128,7 @@ import { mockClaims } from "./mock-claims";
 import { mockSavedFiles } from "./mock-saved-files";
 import { sampleSessionTerminal } from "./mock-sessions";
 import { mockTerminals } from "./mock-terminals";
+import { mockEditor } from "./mock-editor";
 import { mockFolders } from "./mock-folders";
 import { fleetScenario, PLACE_SCENARIOS, withPlaces } from "./mock-places";
 import { mockNotices } from "./mock-notices";
@@ -2546,6 +2547,7 @@ export const mockSource = (options: MockOptions = {}): MockSource => {
 		...mockClaims(fleet),
 		...terminalCalls,
 		...mockFolders(),
+		files: mockEditor({ now, live: options.tick !== false }).files,
 		...mockNotices(now),
 		...mockCursorRules(),
 		...mockCleanUp(now),

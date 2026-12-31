@@ -4,7 +4,7 @@
 import { invoke as __TAURI_INVOKE, Channel } from "@tauri-apps/api/core";
 import * as __TAURI_EVENT from "@tauri-apps/api/event";
 
-import type { ActionOutcome, AgentId, AppUpdate, AppUpdateChanged, AttachmentPickerLabels, ClipboardEdit, CommandError, CopiedProject, CopyTarget, DeviceId, DictationEvent, DictationStart, Downloaded, FleetProgress, FocusAgent, FullDiskAccess, KeyHome, KeyHomeState, LinkId, MediaFile, MicrophoneAccess, MissingDictionary, Misspelling, ModelState, ModelTurn, NativeError, NotificationAccess, NotificationPrefs, OpenAsked, PathInfo, Request, Response, RunKey, SampleFolder, SavedExport, SetupProgress, SetupSecret, SpeechChanged, SpeechChoices, SpeechPrefs, SpeechState, SpellingChoice, SpellingMenuLabels, TimelineMessage, TransferProgress, UpdatePrefs, UpdateStatus, UploadTarget, ViewChanged, WebviewPoint, WorkflowMessage, WorkspaceId } from "@maxhq/shared/bindings";
+import type { ActionOutcome, AgentId, AppUpdate, AppUpdateChanged, AttachmentPickerLabels, ClipboardEdit, CommandError, CopiedProject, CopyTarget, DeviceId, DictationEvent, DictationStart, Downloaded, FleetProgress, FocusAgent, FullDiskAccess, KeyHome, KeyHomeState, LeaveAsked, LinkId, MediaFile, MicrophoneAccess, MissingDictionary, Misspelling, ModelState, ModelTurn, NativeError, NotificationAccess, NotificationPrefs, OpenAsked, PathInfo, Request, Response, RunKey, SampleFolder, SavedExport, SetupProgress, SetupSecret, SpeechChanged, SpeechChoices, SpeechPrefs, SpeechState, SpellingChoice, SpellingMenuLabels, TimelineMessage, TransferProgress, UpdatePrefs, UpdateStatus, UploadTarget, ViewChanged, WebviewPoint, WorkflowMessage, WorkspaceId } from "@maxhq/shared/bindings";
 
 /** Commands */
 export const commands = {
@@ -107,6 +107,12 @@ export const commands = {
 	 *  keyring may show an unlock prompt and wait for you.
 	 */
 	keepAppKeyIn: (home: KeyHome) => typedError<KeyHomeState | null, NativeError>(__TAURI_INVOKE("keep_app_key_in", { home })),
+	/**  The page has files that aren't saved, or none anymore. */
+	setUnsaved: (unsaved: boolean) => __TAURI_INVOKE<void>("set_unsaved", { unsaved }),
+	/**  The page heard the question and is asking you. */
+	leaveHeard: (id: number) => __TAURI_INVOKE<void>("leave_heard", { id }),
+	/**  What you chose: to go, with your files saved or not, or to stay. */
+	leaveAnswered: (id: number, leave: boolean) => __TAURI_INVOKE<void>("leave_answered", { id, leave }),
 	/**
 	 *  Finds the misspelled words in the composer's text, with the languages
 	 *  and learned words from the system's settings, so Dutch and English can
@@ -180,6 +186,13 @@ export const commands = {
 	 *  `~/Downloads/MaxHQ` is shown, so the page can't point Finder elsewhere.
 	 */
 	revealDownload: (path: string) => typedError<null, NativeError>(__TAURI_INVOKE("reveal_download", { path })),
+	/**
+	 *  Shows a file or folder of a checkout on this computer in Finder, or the
+	 *  system's file manager, selected. It only points at what's there and opens
+	 *  nothing. A path has to be on one of this computer's own disks, since
+	 *  even looking at a share on another machine signs in to it on Windows.
+	 */
+	revealFile: (path: string) => typedError<null, NativeError>(__TAURI_INVOKE("reveal_file", { path })),
 	/**
 	 *  Asks where to save a conversation's export in the system save dialog,
 	 *  suggesting `name` in `folder`, and writes `text` there. Resolves with
@@ -329,6 +342,7 @@ export const commands = {
 export const events = {
 	appUpdateChanged: makeEvent<AppUpdateChanged, AppUpdateChanged>("app-update-changed"),
 	focusAgent: makeEvent<FocusAgent, FocusAgent>("focus-agent"),
+	leaveAsked: makeEvent<LeaveAsked, LeaveAsked>("leave-asked"),
 	openAsked: makeEvent<OpenAsked, OpenAsked>("open-asked"),
 	speechChanged: makeEvent<SpeechChanged, SpeechChanged>("speech-changed"),
 	viewChanged: makeEvent<ViewChanged, ViewChanged>("view-changed"),

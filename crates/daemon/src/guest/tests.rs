@@ -40,12 +40,13 @@ use tokio::task::JoinHandle;
 
 use super::accounts::Folders;
 use super::agent::{self, session_of, AgentReply, AgentWant};
+use super::apart::Ends;
 use super::files::{Config, Files};
 use super::helper;
 use super::lease;
 use super::link::{self, Guest, HolderPids, Opener};
 use super::ports::Ports;
-use super::work::{Ends, Steps};
+use super::work::Steps;
 use crate::guestlink::tests::{eventually, instance, within, Host, Peer, QUIET, TOKEN};
 use crate::guestlink::wire::{Abort, Read};
 use crate::guestlink::Checkout;

@@ -50,12 +50,12 @@ use windows_sys::Win32::Foundation::{
 use windows_sys::Win32::Storage::FileSystem::{
     CreateSymbolicLinkW, FileAttributeTagInfo, FileFullDirectoryInfo, FileFullDirectoryRestartInfo,
     GetFileInformationByHandleEx, GetFinalPathNameByHandleW, DELETE, FILE_ATTRIBUTE_DIRECTORY,
-    FILE_ATTRIBUTE_NORMAL, FILE_ATTRIBUTE_REPARSE_POINT, FILE_ATTRIBUTE_TAG_INFO,
-    FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_FULL_DIR_INFO,
-    FILE_GENERIC_READ, FILE_GENERIC_WRITE, FILE_LIST_DIRECTORY, FILE_NAME_NORMALIZED,
-    FILE_READ_ATTRIBUTES, FILE_RENAME_INFO, FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE,
-    FILE_TRAVERSE, SYMBOLIC_LINK_FLAG_ALLOW_UNPRIVILEGED_CREATE, SYMBOLIC_LINK_FLAG_DIRECTORY,
-    SYNCHRONIZE, VOLUME_NAME_DOS,
+    FILE_ATTRIBUTE_NORMAL, FILE_ATTRIBUTE_READONLY, FILE_ATTRIBUTE_REPARSE_POINT,
+    FILE_ATTRIBUTE_TAG_INFO, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT,
+    FILE_FULL_DIR_INFO, FILE_GENERIC_READ, FILE_GENERIC_WRITE, FILE_LIST_DIRECTORY,
+    FILE_NAME_NORMALIZED, FILE_READ_ATTRIBUTES, FILE_RENAME_INFO, FILE_SHARE_DELETE,
+    FILE_SHARE_READ, FILE_SHARE_WRITE, FILE_TRAVERSE, SYMBOLIC_LINK_FLAG_ALLOW_UNPRIVILEGED_CREATE,
+    SYMBOLIC_LINK_FLAG_DIRECTORY, SYNCHRONIZE, VOLUME_NAME_DOS,
 };
 use windows_sys::Win32::System::IO::{DeviceIoControl, IO_STATUS_BLOCK};
 
@@ -277,9 +277,19 @@ impl Stat {
         None
     }
 
+    /// Whether it's marked read-only.
+    pub fn read_only(&self) -> bool {
+        self.attrs & FILE_ATTRIBUTE_READONLY != 0
+    }
+
     /// Windows keeps no execute bit.
     pub fn executable(&self) -> bool {
         false
+    }
+
+    /// Windows has no mode bits.
+    pub fn mode(&self) -> Option<u32> {
+        None
     }
 
     /// What changes when the file does.
@@ -544,7 +554,7 @@ pub fn stat_file(file: &File) -> io::Result<Stat> {
 
 /// Renames `from` in `from_dir` to `to` in `to_dir`, the link itself if it's
 /// one. With POSIX semantics the name it replaces may be open.
-pub fn rename(
+fn renamed(
     from_dir: &Handle,
     from: &OsStr,
     to_dir: &Handle,
@@ -573,9 +583,14 @@ pub fn rename(
     }
 }
 
-/// Renames `from` to `to` in `dir` unless `to` is taken.
-pub fn rename_new(dir: &Handle, from: &OsStr, to: &OsStr) -> io::Result<()> {
-    rename(dir, from, dir, to, false)
+/// Renames `from` to `to` in `to_dir`, which replaces what's there.
+pub fn rename(from_dir: &Handle, from: &OsStr, to_dir: &Handle, to: &OsStr) -> io::Result<()> {
+    renamed(from_dir, from, to_dir, to, true)
+}
+
+/// Renames `from` to `to` in `to_dir` unless `to` is taken.
+pub fn rename_new(from_dir: &Handle, from: &OsStr, to_dir: &Handle, to: &OsStr) -> io::Result<()> {
+    renamed(from_dir, from, to_dir, to, false)
 }
 
 /// Windows can't have two files change places in one step.
@@ -729,7 +744,7 @@ pub fn symlink(target: &OsStr, dir: &Handle, name: &OsStr) -> io::Result<()> {
         // Not the link just made, so not this call's to remove.
         _ => return Err(os_error(ERROR_CANT_ACCESS_FILE)),
     }
-    let moved = rename(dir, &temp, dir, name, false);
+    let moved = rename_new(dir, &temp, dir, name);
     if moved.is_err() {
         let _ = unlink(dir, &temp, false);
     }

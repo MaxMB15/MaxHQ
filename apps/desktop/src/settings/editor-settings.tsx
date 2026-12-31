@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Max Boksem
 
-// Two cards kept on this Mac, since editors and keyboards belong to it:
+// Three cards kept on this Mac, since editors and keyboards belong to it:
 // Open in, which editor the Open in button and file rows' buttons use, or
-// none, and Composer, what Enter does while an agent works and how the
+// none, Editor, how MaxHQ's own looks and saves, and Composer, what Enter does while an agent works and how the
 // boxes you type prompts and notes in check spelling. Each change saves as
 // you make it.
 
@@ -12,9 +12,18 @@ import { useEffect, useState } from "react";
 import { useServices, useSteadyView } from "@/app/services";
 import { draftByPref } from "@/changes/draft-pref";
 import { setDefaultEditor, useDefaultEditor } from "@/agent-view/editor-prefs";
-import { useEditors } from "@/agent-view/open-in";
+import { OWN_EDITOR, useEditors } from "@/agent-view/open-in";
 import { type DefaultEditor, editorOptions, LAST_USED } from "@maxhq/shared/editor/open";
 import { Switch } from "@/components/ui/switch";
+import {
+	autoSavePref,
+	FONT_SIZES,
+	fontSizePref,
+	minimapPref,
+	TAB_SIZES,
+	tabSizePref,
+	wordWrapPref,
+} from "@/editor/prefs";
 import { commandEnter } from "@/composer/footer";
 import { type MissingDictionary, type SuggestionModel, useComposerNative } from "@/composer/native";
 import { MODEL_MISSING } from "@/composer/suggestion";
@@ -44,8 +53,18 @@ export const OPEN_IN_TERMS: readonly string[] = [
 	"Editor",
 	"Default editor",
 	"Last used",
+	"MaxHQ",
 	"Cursor",
 	"VS Code",
+];
+
+/** The Editor card's labels, for the settings search. */
+export const EDITOR_TERMS: readonly string[] = [
+	"Save by itself",
+	"Text size",
+	"Tab size",
+	"Wrap long lines",
+	"Minimap",
 ];
 
 /** The Composer card's labels, for the settings search. */
@@ -70,6 +89,7 @@ export const OpenInSettings = () => {
 	const editors = useEditors();
 	const options: Choice<string>[] = [
 		{ value: valueOf(LAST_USED), label: translate("Last used") },
+		{ value: valueOf({ kind: "editor", id: OWN_EDITOR.id }), label: OWN_EDITOR.label },
 		...editorOptions(editors).map((e) => ({
 			value: valueOf({ kind: "editor", id: e.id }),
 			label: e.found ? e.label : translate("{{label}}, not found", { label: e.label }),
@@ -89,6 +109,88 @@ export const OpenInSettings = () => {
 					value={valueOf(fixed)}
 					options={options}
 					onChange={(value) => setDefaultEditor(services, choiceOf(value))}
+				/>
+			</Row>
+		</Section>
+	);
+};
+
+/** The Editor card: how MaxHQ's own editor looks and saves. */
+export const OwnEditorSettings = () => {
+	useI18n();
+	const services = useServices();
+	const autoSave = autoSavePref.use(services);
+	const fontSize = fontSizePref.use(services);
+	const tabSize = tabSizePref.use(services);
+	const minimap = minimapPref.use(services);
+	const wordWrap = wordWrapPref.use(services);
+	return (
+		<Section title={translate("Editor")}>
+			<Row
+				title={translate("Save by itself")}
+				sub={translate(
+					"When a file you change here saves. Until it does, its tab has a dot, and the agents don't see your change."
+				)}
+			>
+				<SettingPicker
+					label={translate("Save by itself")}
+					value={autoSave}
+					options={[
+						{ value: "off", label: translate("When I say so") },
+						{ value: "pause", label: translate("A second after I stop typing") },
+						{ value: "leave", label: translate("When I leave the file") },
+					]}
+					onChange={(value) => autoSavePref.set(services, value)}
+				/>
+			</Row>
+			<Row
+				title={translate("Text size")}
+				sub={translate("How large the text of a file is, in pixels.")}
+			>
+				<SettingPicker
+					label={translate("Text size")}
+					value={String(fontSize)}
+					options={FONT_SIZES.map((size) => ({
+						value: String(size),
+						label: String(size),
+					}))}
+					onChange={(value) => fontSizePref.set(services, Number(value))}
+				/>
+			</Row>
+			<Row
+				title={translate("Tab size")}
+				sub={translate(
+					"How many spaces wide a tab is, in a file whose own lines don't say. The line under a file changes it for that file."
+				)}
+			>
+				<SettingPicker
+					label={translate("Tab size")}
+					value={String(tabSize)}
+					options={TAB_SIZES.map((size) => ({
+						value: String(size),
+						label: String(size),
+					}))}
+					onChange={(value) => tabSizePref.set(services, Number(value))}
+				/>
+			</Row>
+			<Row
+				title={translate("Wrap long lines")}
+				sub={translate("Shows a long line over several, in place of scrolling sideways.")}
+			>
+				<Switch
+					aria-label={translate("Wrap long lines")}
+					checked={wordWrap}
+					onCheckedChange={(on) => wordWrapPref.set(services, on)}
+				/>
+			</Row>
+			<Row
+				title={translate("Minimap")}
+				sub={translate("A small picture of the whole file at its right, to scroll by.")}
+			>
+				<Switch
+					aria-label={translate("Minimap")}
+					checked={minimap}
+					onCheckedChange={(on) => minimapPref.set(services, on)}
 				/>
 			</Row>
 		</Section>

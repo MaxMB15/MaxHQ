@@ -36,6 +36,7 @@ pub mod cursor_rules;
 pub mod disks;
 pub mod dispatch;
 pub mod drafts;
+pub mod files;
 pub mod find;
 pub mod folders;
 pub mod forge;
@@ -109,7 +110,7 @@ pub use secret::Secret;
 
 /// Protocol version this build speaks. Bump it for any change a peer on the
 /// previous version can't read.
-pub const PROTOCOL_VERSION: u32 = 136;
+pub const PROTOCOL_VERSION: u32 = 137;
 
 /// Oldest protocol version this build still speaks.
 pub const OLDEST_PROTOCOL_VERSION: u32 = 20;

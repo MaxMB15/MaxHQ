@@ -564,6 +564,14 @@ impl Manager {
                 self.searches.event(lead, &event);
             }
             self.turn_event(agent, &event);
+            if busy
+                && let TimelineEvent::Upsert { item } = &event
+                && let ItemBody::FileChange { changes } = &item.body
+                && let Some(held) = self.held.get(&lead)
+            {
+                let place = self.place(held);
+                self.edits.note(place.host, &place.cwd, agent, changes);
+            }
             let command = match &event {
                 TimelineEvent::Upsert { item } if matches!(item.body, ItemBody::Command { .. }) => {
                     Some(item.id.clone())

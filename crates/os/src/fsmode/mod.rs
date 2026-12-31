@@ -62,6 +62,16 @@ pub fn set_file_mode(file: &File, mode: u32) -> io::Result<()> {
     imp::set_file_mode(file, mode)
 }
 
+/// Gives the open `file` the mode of the file `like` describes, but for its
+/// set-user, set-group and sticky bits. On Windows that's only whether it's
+/// read-only.
+pub fn take_mode(file: &File, like: &Metadata) -> io::Result<()> {
+    if cfg!(windows) {
+        return file.set_permissions(like.permissions());
+    }
+    set_file_mode(file, mode_of(like) & 0o777)
+}
+
 /// The mode bits `meta` holds, with the file type bits on Unix. On
 /// Windows it's what the profile gives: 0700 for a folder, 0600 for a
 /// file and 0400 for a read-only one.

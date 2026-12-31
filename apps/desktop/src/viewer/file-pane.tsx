@@ -472,7 +472,12 @@ export const FilePaneFor = ({ agent, path }: { agent: AgentId; path: string }) =
 					/>
 				) : null}
 				{workspace ? (
-					<OpenInButton workspace={workspace} at={{ path }} onFail={setFailure} />
+					<OpenInButton
+						workspace={workspace}
+						agent={agent}
+						at={{ path }}
+						onFail={setFailure}
+					/>
 				) : null}
 			</header>
 			{failure ? (

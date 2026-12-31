@@ -815,6 +815,36 @@ impl<'a> Git<'a> {
         Ok(paths)
     }
 
+    /// The files that differ from the last commit, as `git status` lists them
+    /// for programs, each ended by a NUL. A folder with nothing git tracks is
+    /// one entry. None when there's more than `limit` bytes of them.
+    pub(crate) fn status(&self, limit: usize) -> Result<Option<Vec<u8>>, String> {
+        let command = self.command([
+            "status",
+            "--porcelain=v1",
+            "-z",
+            "--untracked-files=normal",
+            "--ignore-submodules=dirty",
+            "--find-renames",
+        ]);
+        let ran = self.ran(command, None, limit)?;
+        if ran.over {
+            return Ok(None);
+        }
+        if !ran.ok {
+            return Err(words(&ran.stderr));
+        }
+        Ok(Some(ran.stdout))
+    }
+
+    /// What the last commit has at `path`, or none when it has no file there.
+    /// It's stopped past `limit` bytes, and then says it's `over`.
+    pub(crate) fn committed(&self, path: &str, limit: usize) -> Result<Option<Ran>, String> {
+        let command = self.command(["cat-file", "blob", &format!("HEAD:{path}")]);
+        let ran = self.ran(command, None, limit)?;
+        Ok((ran.ok || ran.over).then_some(ran))
+    }
+
     /// The entries a merge left in conflict, each ended by a NUL.
     pub(crate) fn unmerged(&self) -> Result<Vec<u8>, String> {
         self.must(self.command(["ls-files", "--unmerged", "-z"]), None)

@@ -39,6 +39,7 @@ const PAGE_SPOTS = {
 	composer: "chat",
 	speech: "chat",
 	"open-in": "chat",
+	"file-editor": "chat",
 	"above-conversation": "chat",
 	"in-conversation": "chat",
 	sidebar: "chat",

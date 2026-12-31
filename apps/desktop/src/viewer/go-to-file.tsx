@@ -7,15 +7,18 @@
 // the file through the viewer, so neither reads more than they do. A line
 // after the name, such as app.ts:42, opens it there.
 
-import { FileText, Search } from "lucide-react";
+import { Search } from "lucide-react";
 import { type KeyboardEvent, useEffect, useId, useMemo, useRef, useState } from "react";
 
 import { useServices, useView } from "@/app/services";
-import { panesOf } from "@/layout/panes";
+import { openRow } from "@/editor/explorer-actions";
+import { FileIcon } from "@/editor/file-icon";
+import { openNamed, reachesFiles, recentPaths, usesEditor } from "@/editor/open";
+import { checkoutOf, useSession } from "@/editor/sessions";
 import { Dialog } from "@/components/ui/dialog";
 import { holdsCommand } from "@/layout/shortcuts";
 import { cn } from "@/lib/utils";
-import type { AgentId } from "@maxhq/shared/bindings";
+import type { AgentId, FilesAt } from "@maxhq/shared/bindings";
 import { type MenuInputs, useMenuContents } from "@maxhq/shared/composer/menu";
 import { nameOf, parentOf } from "@maxhq/shared/folders/path";
 import { useI18n } from "@maxhq/shared/i18n";
@@ -37,22 +40,93 @@ export const readFileQuery = (typed: string): { name: string; line: number | und
 		: { name: typed.trim(), line: undefined };
 };
 
-const Body = ({
-	agent,
-	onPick,
-}: {
-	agent: AgentId;
-	onPick: (path: string, line: number | undefined, split: boolean) => void;
-}) => {
-	const { t } = useI18n();
-	const id = useId();
+/** What looking for a name gave. */
+type Looked = {
+	readonly files: readonly string[];
+	readonly loading: boolean;
+	/** Why there are none, when it's more than that none match. */
+	readonly notice: string | null | undefined;
+};
+
+type OnPick = (path: string, line: number | undefined, split: boolean) => void;
+
+/** Looks through the agent's folder, for the viewer. */
+const NamedFiles = ({ agent, onPick }: { agent: AgentId; onPick: OnPick }) => {
 	const { source } = useServices();
 	const [typed, setTyped] = useState("");
-	const [at, setAt] = useState(0);
-	const { name, line } = readFileQuery(typed);
+	const { name } = readFileQuery(typed);
 	const trigger = useMemo(() => ({ kind: "path" as const, query: name }), [name]);
 	const { options, loading, notice } = useMenuContents({ ...ONLY_FILES, source, agent, trigger });
 	const files = options.flatMap((one) => (one.kind === "path" && !one.folder ? [one.path] : []));
+	return (
+		<Body typed={typed} onType={setTyped} looked={{ files, loading, notice }} onPick={onPick} />
+	);
+};
+
+/** How long you stop typing before the device looks. */
+const PAUSE_MS = 40;
+
+/** Looks through the whole checkout, for the editor. The files you have open come first. */
+const CheckoutFiles = ({ at, onPick }: { at: FilesAt; onPick: OnPick }) => {
+	const services = useServices();
+	const session = useSession(at);
+	const [typed, setTyped] = useState("");
+	const { name } = readFileQuery(typed);
+	const [found, setFound] = useState<{ files: readonly string[]; failure: string | null } | null>(
+		null
+	);
+	const [asked, setAsked] = useState<string | null>(null);
+	const [recent] = useState(() => recentPaths(services, at));
+	useEffect(() => {
+		if (!session) return;
+		let current = true;
+		const timer = setTimeout(() => {
+			session.files.find(name).then(
+				(matches) => {
+					if (!current) return;
+					const files = matches.flatMap((one) => (one.kind === "file" ? [one.path] : []));
+					setFound({ files, failure: null });
+					setAsked(name);
+				},
+				(error: unknown) => {
+					if (!current) return;
+					const failure = error instanceof Error ? error.message : String(error);
+					setFound({ files: [], failure });
+					setAsked(name);
+				}
+			);
+		}, PAUSE_MS);
+		return () => {
+			current = false;
+			clearTimeout(timer);
+		};
+	}, [session, name]);
+	const files = [...new Set([...(name === "" ? recent : []), ...(found?.files ?? [])])];
+	return (
+		<Body
+			typed={typed}
+			onType={setTyped}
+			looked={{ files, loading: asked !== name, notice: found?.failure }}
+			onPick={onPick}
+		/>
+	);
+};
+
+const Body = ({
+	typed,
+	onType,
+	looked: { files, loading, notice },
+	onPick,
+}: {
+	typed: string;
+	onType: (typed: string) => void;
+	looked: Looked;
+	onPick: OnPick;
+}) => {
+	const { t } = useI18n();
+	const id = useId();
+	const [at, setAt] = useState(0);
+	const { line } = readFileQuery(typed);
 	const active = Math.min(at, files.length - 1);
 	const row = useRef<HTMLDivElement>(null);
 	useEffect(() => row.current?.scrollIntoView?.({ block: "nearest" }), [active]);
@@ -95,7 +169,7 @@ const Body = ({
 					autoComplete="off"
 					value={typed}
 					onChange={(event) => {
-						setTyped(event.target.value);
+						onType(event.target.value);
 						setAt(0);
 					}}
 					onKeyDown={onKeyDown}
@@ -126,12 +200,7 @@ const Body = ({
 								"bg-selected shadow-[inset_0_0_0_1px_var(--selected-ring)]"
 						)}
 					>
-						<FileText
-							aria-hidden
-							size={14}
-							strokeWidth={1.9}
-							className="shrink-0 text-muted-foreground"
-						/>
+						<FileIcon path={path} />
 						<span className="max-w-full shrink-0 truncate text-foreground">
 							{nameOf(path)}
 						</span>
@@ -158,6 +227,8 @@ export const GoToFileHost = () => {
 	const { t } = useI18n();
 	const services = useServices();
 	const agent = useGoToFile();
+	const at = agent === null ? null : checkoutOf(services, agent);
+	const checkout = at !== null && usesEditor(services) && reachesFiles(services, at);
 	const title = useView((s) => (agent ? s.view.tables.agent.get(agent)?.title : undefined));
 	return (
 		<Dialog
@@ -170,12 +241,23 @@ export const GoToFileHost = () => {
 			aria-label={t("Go to a file of {{title}}", { title: title ?? "" })}
 			className="flex max-h-[min(480px,70vh)] flex-col overflow-hidden p-0"
 		>
-			{agent !== null ? (
-				<Body
+			{agent !== null && checkout ? (
+				<CheckoutFiles
+					at={at}
+					onPick={(path, line, split) => {
+						goToFile(services, null);
+						openRow(services, at, path, {
+							split,
+							...(line === undefined ? {} : { spot: { line } }),
+						});
+					}}
+				/>
+			) : agent !== null ? (
+				<NamedFiles
 					agent={agent}
 					onPick={(path, line, split) => {
 						goToFile(services, null);
-						panesOf(services).openFile(agent, path, { line, split });
+						openNamed(services, agent, path, { line, split });
 					}}
 				/>
 			) : null}

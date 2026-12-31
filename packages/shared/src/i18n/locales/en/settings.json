@@ -1755,5 +1755,19 @@
 	"Drafts of commit messages": "Drafts of commit messages",
 	"Who writes when you click Draft in a commit or a pull request. The model in macOS is free and private. An account uses its smallest model and counts toward your plan. You always read the text before it's used.": "Who writes when you click Draft in a commit or a pull request. The model in macOS is free and private. An account uses its smallest model and counts toward your plan. You always read the text before it's used.",
 	"It can run more than this shows. Read {{file}} before you add it.": "It can run more than this shows. Read {{file}} before you add it.",
-	"Telemetry, analytics, statistics, tracking": "Telemetry, analytics, statistics, tracking"
+	"Telemetry, analytics, statistics, tracking": "Telemetry, analytics, statistics, tracking",
+	"Save by itself": "Save by itself",
+	"When a file you change here saves. Until it does, its tab has a dot, and the agents don't see your change.": "When a file you change here saves. Until it does, its tab has a dot, and the agents don't see your change.",
+	"When I say so": "When I say so",
+	"A second after I stop typing": "A second after I stop typing",
+	"When I leave the file": "When I leave the file",
+	"Text size": "Text size",
+	"How large the text of a file is, in pixels.": "How large the text of a file is, in pixels.",
+	"Tab size": "Tab size",
+	"How many spaces wide a tab is, in a file whose own lines don't say. The line under a file changes it for that file.": "How many spaces wide a tab is, in a file whose own lines don't say. The line under a file changes it for that file.",
+	"Wrap long lines": "Wrap long lines",
+	"Shows a long line over several, in place of scrolling sideways.": "Shows a long line over several, in place of scrolling sideways.",
+	"Minimap": "Minimap",
+	"A small picture of the whole file at its right, to scroll by.": "A small picture of the whole file at its right, to scroll by.",
+	"Auto-save, font, code, files": "Auto-save, font, code, files"
 }

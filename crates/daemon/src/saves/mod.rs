@@ -65,6 +65,7 @@ pub(crate) use object::Id;
 pub(crate) use refuse::may_change;
 pub(crate) use rows::{FilesRow, TurnSaves};
 pub(crate) use whose::{Past, Whose};
+pub(crate) use write::{mend_yours, put};
 
 /// The folder in the data folder that holds the stores.
 pub(crate) const DIR: &str = "saves";

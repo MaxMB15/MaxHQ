@@ -147,6 +147,7 @@ import type {
 	ToolTarget,
 } from "../fleet/wire";
 import { DEPTH } from "../bindings";
+import type { FileCalls } from "../editor/files";
 import type { FolderCalls } from "../folders/requests";
 import type { OpenRouterCalls } from "../local-models/openrouter";
 import type { PullHost } from "../forge/forges";
@@ -373,12 +374,13 @@ export type MockControls = {
 
 /**
  * The calls that live with their own helpers: the terminal's, the
- * session's, the folders', the notices', Cursor's rules', the clean-up's,
+ * session's, the folders', the editor's, the notices', Cursor's rules', the clean-up's,
  * the usage calendar's, the banked resets' and Sign in with OpenRouter's.
  */
 type HelperCalls = TerminalCalls &
 	SessionCalls &
 	FolderCalls &
+	FileCalls &
 	NoticeCalls &
 	CursorRuleCalls &
 	CleanUpCalls &

@@ -15,6 +15,7 @@ use std::sync::Arc;
 
 use maxhq_core::excerpt::{self, Entry, Near, Whose};
 use maxhq_protocol::changes::ChangesAsk;
+use maxhq_protocol::files::{FilesAsk, FilesAt};
 use maxhq_protocol::find::GitItemSearch;
 use maxhq_protocol::ids::{AgentId, DeviceId, IdempotencyKey, WorkspaceId};
 use maxhq_protocol::message::{ActionOutcome, ServerMessage};
@@ -31,6 +32,7 @@ use super::vendors::Vendors;
 use super::{refused, Input, Manager};
 use crate::changes;
 use crate::drive::PlaceHost;
+use crate::files;
 use crate::find;
 use crate::secrets;
 use crate::transfer::there;
@@ -38,6 +40,9 @@ use maxhq_core::forge::{Forge, RepoRef};
 
 /// Why a lookup names an agent this device can't find.
 pub(super) const NO_AGENT: &str = "This device doesn't have that agent.";
+
+/// Why a lookup names a folder this device doesn't know.
+const NO_WORKSPACE: &str = "This device doesn't have that folder.";
 
 /// Why a lookup names an agent whose folder is on another device.
 const ELSEWHERE: &str = "That agent's folder is on another device.";
@@ -90,28 +95,69 @@ impl Manager {
         let Some(Entity::Agent(found)) = self.hub.get(&EntityKey::Agent(agent)) else {
             return Err(NO_AGENT.to_owned());
         };
-        let Some(Entity::Workspace(workspace)) =
-            self.hub.get(&EntityKey::Workspace(found.workspace))
+        self.workspace_folder(found.workspace)
+            .map_err(str::to_owned)
+    }
+
+    /// Where a workspace's files are.
+    fn workspace_folder(&self, workspace: WorkspaceId) -> Result<Folder, &'static str> {
+        let Some(Entity::Workspace(workspace)) = self.hub.get(&EntityKey::Workspace(workspace))
         else {
-            return Err(NO_AGENT.to_owned());
+            return Err(NO_WORKSPACE);
         };
         if workspace.device != self.device {
-            return Err(ELSEWHERE.to_owned());
+            return Err(ELSEWHERE);
         }
-        Ok(match workspace.location {
-            WorkspaceLocation::Folder { path } => Folder {
-                workspace: workspace.id,
-                cwd: PathBuf::from(path),
-                host: PlaceHost::Local,
-            },
-            WorkspaceLocation::Container { path, .. } => Folder {
-                workspace: workspace.id,
-                cwd: PathBuf::from(path),
-                host: PlaceHost::Guest {
+        let (path, host) = match workspace.location {
+            WorkspaceLocation::Folder { path } => (path, PlaceHost::Local),
+            WorkspaceLocation::Container { path, .. } => (
+                path,
+                PlaceHost::Guest {
                     workspace: workspace.id,
                 },
-            },
+            ),
+        };
+        Ok(Folder {
+            workspace: workspace.id,
+            cwd: PathBuf::from(path),
+            host,
         })
+    }
+
+    /// Answers `Files`, for the editor: in the agent's or the workspace's
+    /// folder where it is, on this device or through its container's guest.
+    pub(super) fn files(
+        &mut self,
+        conn: u64,
+        key: IdempotencyKey,
+        at: FilesAt,
+        top: Option<String>,
+        ask: FilesAsk,
+    ) {
+        let folder = match at {
+            FilesAt::Agent { agent } => self.folder_of(agent),
+            FilesAt::Workspace { workspace } => {
+                self.workspace_folder(workspace).map_err(str::to_owned)
+            }
+        };
+        let folder = match folder {
+            Ok(folder) => folder,
+            Err(reason) => return self.found(conn, key, files::unreachable(reason)),
+        };
+        let at = files::Where {
+            cwd: folder.cwd,
+            top,
+            host: folder.host,
+        };
+        let answer = files::answer(self.places.clone(), self.edits.clone(), at, key, ask);
+        let tx = self.tx.clone();
+        tokio::spawn(async move {
+            let _ = tx.send(Input::Found {
+                conn,
+                key,
+                outcome: Box::new(answer.await),
+            });
+        });
     }
 
     /// Answers `FindPaths`: walks the agent's folder where it is, on this

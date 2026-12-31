@@ -1760,5 +1760,19 @@
 	"Drafts of commit messages": "Brouillons de messages de commit",
 	"Who writes when you click Draft in a commit or a pull request. The model in macOS is free and private. An account uses its smallest model and counts toward your plan. You always read the text before it's used.": "Qui écrit quand vous cliquez sur Brouillon dans un commit ou une pull request. Le modèle de macOS est gratuit et privé. Un compte utilise son plus petit modèle et compte dans votre forfait. Vous lisez toujours le texte avant qu'il soit utilisé.",
 	"It can run more than this shows. Read {{file}} before you add it.": "Cela peut exécuter plus que ce qui est affiché. Lisez {{file}} avant de l'ajouter.",
-	"Telemetry, analytics, statistics, tracking": "Télémétrie, statistiques d'usage, suivi"
+	"Telemetry, analytics, statistics, tracking": "Télémétrie, statistiques d'usage, suivi",
+	"Save by itself": "Enregistrer automatiquement",
+	"When a file you change here saves. Until it does, its tab has a dot, and the agents don't see your change.": "Quand un fichier que vous modifiez ici est enregistré. D'ici là, son onglet porte un point et les agents ne voient pas votre modification.",
+	"When I say so": "Quand je le demande",
+	"A second after I stop typing": "Une seconde après la frappe",
+	"When I leave the file": "Quand je quitte le fichier",
+	"Text size": "Taille du texte",
+	"How large the text of a file is, in pixels.": "La taille du texte d'un fichier, en pixels.",
+	"Tab size": "Taille des tabulations",
+	"How many spaces wide a tab is, in a file whose own lines don't say. The line under a file changes it for that file.": "La largeur d'une tabulation en espaces, dans un fichier dont les lignes ne l'indiquent pas. La ligne sous un fichier la change pour ce fichier.",
+	"Wrap long lines": "Renvoyer les longues lignes",
+	"Shows a long line over several, in place of scrolling sideways.": "Affiche une longue ligne sur plusieurs, au lieu de défiler sur le côté.",
+	"Minimap": "Minicarte",
+	"A small picture of the whole file at its right, to scroll by.": "Une petite image du fichier entier à sa droite, pour défiler.",
+	"Auto-save, font, code, files": "Enregistrement automatique, police, code, fichiers"
 }
