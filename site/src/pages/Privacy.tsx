@@ -11,7 +11,8 @@ import { fileUrl, issuesUrl, useSite } from "../lib/site";
 const SECTION = "clamp(28px, 3.4vw, 40px)";
 
 /** The message crates/app/src/counting.rs sends, whose tests hold its bytes. */
-const MESSAGE = '{"system":"mac","version":"1.2.0","week":true,"month":false,"stayed":false}';
+const MESSAGE =
+	'{"system":"mac","version":"1.2.0","week":true,"month":false,"first":false,"stayed":false}';
 
 const Points = ({ items }: { items: string[] }) => (
 	<div className="card notes-card">
@@ -34,13 +35,20 @@ export const Privacy = ({ updated }: { updated: string }) => {
 	return (
 		<>
 			<div className="wrap" style={{ paddingTop: 56, paddingBottom: 40 }}>
-				<PageHead
-					eyebrow={t("Privacy")}
-					title={t("One thing we'd like to know, and only if you say yes.")}
-				>
+				<PageHead eyebrow={t("Privacy")} title={t("MaxHQ never collects data about you.")}>
 					<p className="lede">
 						{t(
-							"MaxHQ has no account, no ads and no analytics company in it. Your code, your prompts and what your agents do never reach us. The app can tell us one thing, after you say yes: that someone uses it, and never how."
+							"It has no accounts, no ads and no analytics company built in. Your code, your prompts and your conversations stay on your devices and with the services you connect them to. We, the developer, never see what you do with it."
+						)}
+					</p>
+					<p className="lede">
+						{t(
+							"There's one thing the app can tell us, and only if you say yes when it asks: that someone used MaxHQ today. That shows how popular it is, so we can decide to put more time and effort into making it better."
+						)}
+					</p>
+					<p className="lede">
+						{t(
+							"Many apps start measuring you as soon as you open them, and give you an ID to follow what you do. MaxHQ asks first, has no ID to follow, and works exactly the same if you say no."
 						)}
 					</p>
 					<p className="small" style={{ margin: 0 }}>
@@ -60,7 +68,7 @@ export const Privacy = ({ updated }: { updated: string }) => {
 					>
 						<p className="lede">
 							{t(
-								"The app asks once, after an agent has finished a turn. Until you say yes it sends nothing, not even that it asked. No and closing the question mean the same, and it doesn't ask again."
+								"The app asks this once, after an agent has finished a turn. It sends nothing before you say yes, not even that it asked. If you say no or close the question, it won't ask again. After a yes, it sends one short message on a day you use it, and never more than one a day."
 							)}
 						</p>
 					</SectionHead>
@@ -73,23 +81,23 @@ export const Privacy = ({ updated }: { updated: string }) => {
 					<Cards
 						items={[
 							{
-								title: t("The system"),
+								title: t("The kind of device"),
 								body: t("One of mac, windows, linux, ios and android."),
 							},
 							{
 								title: t("The version"),
-								body: t("Which MaxHQ it is, as three numbers."),
+								body: t("MaxHQ's version, such as 1.2.0."),
 							},
 							{
-								title: t("New, or still here"),
+								title: t("Four yeses or noes"),
 								body: t(
-									"Three yeses or noes: the first message this week, the first this month, and, once only, the first after 30 days. Your device works them out itself, so it needs no ID."
+									"Whether it's the first time this week, the first time this month, the first time ever, and the first time since 30 days have passed after that. Your device works them out itself, so it needs no ID."
 								),
 							},
 							{
 								title: t("Never in it"),
 								body: t(
-									"No name, account or ID, no computer name, language or location, and nothing about your code, prompts, projects, agents, models or devices."
+									"No name, account or ID, no computer name, language or location, nothing about how you use MaxHQ, and nothing about your code, prompts, projects, agents or models. That means we can never identify you from it, or find out anything about you."
 								),
 							},
 						]}
@@ -116,7 +124,7 @@ export const Privacy = ({ updated }: { updated: string }) => {
 								"Everything sent over the internet comes from an IP address. Our counter doesn't read it, and its logs are off. Cloudflare, which runs the counter for us, handles the address to deliver the message, under its own privacy policy."
 							),
 							t(
-								"The totals are stored in the EU. We keep them to see how many people use MaxHQ, on what, and in which version."
+								"The totals are all we have, such as how many people used version 1.2.0 on a Mac that day. They're stored in the EU, and we keep them to see how MaxHQ grows and how many keep using it."
 							),
 							t(
 								"The totals count devices. A Mac and a phone count as two, and servers and containers never count, since maxd sends nothing."
@@ -165,7 +173,7 @@ export const Privacy = ({ updated }: { updated: string }) => {
 					>
 						<p className="lede">
 							{t(
-								"None of this goes through us. Each service handles what it gets under its own privacy policy."
+								"These are separate from us, and none of it comes to us. Each service sees your IP address and what it's sent, and handles that under its own privacy policy."
 							)}
 						</p>
 					</SectionHead>

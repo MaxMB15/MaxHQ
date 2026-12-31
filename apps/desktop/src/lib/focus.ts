@@ -8,7 +8,8 @@
 
 import { type RefObject, useCallback, useEffect, useLayoutEffect, useRef } from "react";
 
-const OVER = '[role="dialog"], [role="alertdialog"], [role="menu"]';
+/** What lies over the page: a dialog or a menu. */
+export const OVER = '[role="dialog"], [role="alertdialog"], [role="menu"]';
 
 /** Whether focus is nowhere, on the page itself. */
 export const focusNowhere = (): boolean => {

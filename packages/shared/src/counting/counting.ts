@@ -8,8 +8,9 @@
 // Privacy page says the same in full, so a change here needs one there.
 //
 // The question comes once a turn finished while the app was open, so never
-// on someone's first screen, and only while nothing waits on them. Nothing
-// here runs on a timer.
+// on someone's first screen, and only while nothing waits on them. Each app
+// adds what else has the floor there, such as another dialog. Nothing here
+// runs on a timer.
 
 import { useState } from "react";
 import { useStore } from "zustand";
@@ -169,20 +170,28 @@ export const answerCounting = async (
 
 const nothingWaits = (view: ViewState): boolean => needsYou(view).length === 0;
 
+const unanswered = ({ counting, finished }: CountingState): boolean =>
+	finished && counting?.allowed === null && counting.off === null;
+
 /**
- * Whether to show the question. `held` keeps it back while something else
- * has the floor, such as a tour. Once it shows it stays until answered, so
- * it doesn't come and go under the pointer.
+ * Whether it's time for the question: nobody answered it, a turn finished
+ * while the app was open, and nothing waits on you.
  */
-export const useAsksCounting = ({ source, view }: Services, held = false): boolean => {
-	const open = useStore(
-		storeOf(source),
-		({ counting, finished }) => finished && counting?.allowed === null && counting.off === null
-	);
-	const quiet = useViewKept(view, (now) => open && nothingWaits(now), Object.is);
+export const useCountingDue = ({ source, view }: Services): boolean => {
+	const open = useStore(storeOf(source), unanswered);
+	return useViewKept(view, (now) => open && nothingWaits(now), Object.is);
+};
+
+/**
+ * Whether the question shows. It comes up once `ready`, which is when it's
+ * due and nothing else has the floor, and stays until it's answered,
+ * whatever happens under it.
+ */
+export const useAsksCounting = (source: DataSource, ready: boolean): boolean => {
+	const open = useStore(storeOf(source), unanswered);
 	const [shown, setShown] = useState(false);
-	if (open && quiet && !held && !shown) setShown(true);
-	return open && shown && !held;
+	if (ready && !shown) setShown(true);
+	return open && shown;
 };
 
 /** Where counting stands, or null until the core said. */
@@ -198,40 +207,46 @@ export const COUNTING_WORDS = {
 	get question() {
 		return t("Can we count you?");
 	},
-	get why() {
+	/** What it's for, and what it isn't. */
+	get promise() {
 		return t(
-			"We'd like to know how many people use MaxHQ and keep using it. If you say yes, it tells us once a day that someone used it, on which kind of system, in which version, and if that's the first time this week or this month. After 30 days it says once that you're still here."
+			"MaxHQ never collects data about you. We'd only like to know how many people use it, so we can decide to put more time into making it better."
 		);
+	},
+	get ifYes() {
+		return t("If you say yes, it sends this at most once a day:");
+	},
+	/** All that a yes sends, one line each. */
+	get sends(): readonly string[] {
+		return [
+			t("That someone used MaxHQ today"),
+			t(
+				"If that's their first time this week, this month or ever, and once if they're still here after 30 days"
+			),
+			t("The kind of device, such as a Mac or an iPhone"),
+			t("MaxHQ's version"),
+		];
 	},
 	get never() {
 		return t(
-			"There's no name or ID in it, nothing about how you use MaxHQ, and nothing about your code, prompts, projects, agents, devices or accounts."
+			"There's no name or ID in it, nothing about how you use MaxHQ, and nothing about your code, prompts, projects, agents or accounts. We don't keep the IP address it came from. That means we can never identify you from it."
 		);
 	},
-	get showMessage() {
-		return t("Show the exact message");
-	},
-	get hideMessage() {
-		return t("Hide the message");
-	},
 	get no() {
-		return t("No");
+		return t("No, not now");
 	},
 	get yes() {
-		return t("Yes");
+		return t("Yes, that's fine");
 	},
-	get close() {
-		return t("Close, which means no");
-	},
-	get later() {
-		return t("Closing this means no. You can change it in Settings.");
+	get change() {
+		return t("You can change this in Settings.");
 	},
 	get setting() {
 		return t("Count this device");
 	},
 	get about() {
 		return t(
-			"Off unless you say yes. On, MaxHQ tells us at most once a day that someone used it, on which kind of system, in which version, and if that's the first time this week or this month. After 30 days it says once that you're still here."
+			"MaxHQ never collects data about you. The one thing it can tell us, and only after you say yes, is that someone used it: at most once a day, on what kind of device, in which version, and if it's their first time that week, that month, ever or since 30 days after that."
 		);
 	},
 	get message() {

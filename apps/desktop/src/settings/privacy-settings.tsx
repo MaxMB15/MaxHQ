@@ -8,7 +8,6 @@
 import { useServices } from "@/app/services";
 import { OutLink } from "@/components/out-link";
 import { Switch } from "@/components/ui/switch";
-import { MessageText } from "@/counting/exact-message";
 import { noticesOf } from "@/sidebar/notices";
 import {
 	answerCounting,
@@ -21,6 +20,13 @@ import {
 import { useI18n } from "@maxhq/shared/i18n";
 
 import { Row, Section } from "./controls";
+
+/** A message's own words. */
+const MessageText = ({ message }: { message: string }) => (
+	<code className="selectable block rounded-[6px] border border-border bg-subpanel px-2 py-1.5 font-mono text-[11px] leading-4 break-all text-foreground">
+		{message}
+	</code>
+);
 
 /** The Privacy card. */
 export const PrivacySettings = () => {

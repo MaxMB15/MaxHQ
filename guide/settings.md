@@ -256,9 +256,9 @@ The Updates card, under General, shows this app's version and where its update s
 <!-- id: settings/privacy -->
 <!-- covers: settings/privacy -->
 
-MaxHQ asks once, after an agent has finished a turn, whether it may count you. Until you say Yes it sends nothing. No and closing the question mean the same, and it doesn't ask again. The Privacy card, under General, changes the answer. On a phone it's in the phone app's Settings, and each device has its own answer.
+MaxHQ never collects data about you. The one thing it can tell the people who make it, and only after you say yes, is that someone used it. It asks once, with "Can we count you?", after an agent has finished a turn. Until you say yes it sends nothing. If you choose No, not now or close the question, it doesn't ask again, and MaxHQ works exactly the same. The Privacy card, under General, changes the answer. On a phone it's in the phone app's Settings, and each device has its own answer.
 
-- Count this device: on, MaxHQ sends the people who make it one short message on a day you use it, at most once a day. It says which kind of system this is, MaxHQ's version, and whether that's the first time this week and this month. Once, on the first day you use it 30 days or more after the first count, it also says you're still here. It never says how you use MaxHQ. There's no name or ID in it, and nothing about your code, prompts, projects, agents, devices or accounts. Off stops it at once.
+- Count this device: on, MaxHQ sends one short message on a day you use it, at most once a day. It says that someone used it, on what kind of device, in which version, and if it's their first time that week, that month, ever or since 30 days after that. There's no name or ID in it, nothing about how you use MaxHQ, and nothing about your code, prompts, projects, agents or accounts. Off stops it at once.
 - What a yes sends: the message, word for word.
 - Last sent: the last message that left this device, and when.
 - Privacy policy opens the page that says what happens to the message.

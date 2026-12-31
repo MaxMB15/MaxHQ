@@ -1,6 +1,6 @@
 # Counter
 
-Counts how many devices run MaxHQ each day, without knowing whose. The apps send it one message on a day they're used, and only after the person said yes. The counter adds one to that day's totals and keeps nothing else: no message, no IP address and no logs. The [Privacy page](https://maxmb15.github.io/MaxHQ/privacy/) tells people the same, so change both together.
+MaxHQ never collects data about the people who use it. The one thing it can tell its maker, and only after someone says yes, is that they used it. This adds that up: how many devices ran MaxHQ each day, without knowing whose. The apps send it one message on a day they're used, and only after the person said yes. The counter adds one to that day's totals and keeps nothing else: no message, no IP address and no logs. The [Privacy page](https://maxmb15.github.io/MaxHQ/privacy/) tells people the same, so change both together.
 
 **The rule for anything added here:** the counter learns that someone uses MaxHQ, never how. It takes no agents, models, projects, features or settings, not even as a number.
 
@@ -9,26 +9,34 @@ Counts how many devices run MaxHQ each day, without knowing whose. The apps send
 A `POST` to `/count`, answered with `204`. Anything that isn't exactly this gets a `400`:
 
 ```json
-{ "system": "mac", "version": "1.2.0", "week": true, "month": false, "stayed": false }
+{
+	"system": "mac",
+	"version": "1.2.0",
+	"week": true,
+	"month": false,
+	"first": false,
+	"stayed": false
+}
 ```
 
-| Field     | What it says                                                                 |
-| --------- | ---------------------------------------------------------------------------- |
-| `system`  | `mac`, `windows`, `linux`, `ios` or `android`                                |
-| `version` | MaxHQ's version, as three numbers                                            |
-| `week`    | The first time this week, which starts on Monday                             |
-| `month`   | The first time this month                                                    |
-| `stayed`  | The first time since 30 days after the very first message. True once at most |
+| Field     | What it says                                           |
+| --------- | ------------------------------------------------------ |
+| `system`  | `mac`, `windows`, `linux`, `ios` or `android`          |
+| `version` | MaxHQ's version, as three numbers                      |
+| `week`    | The first time this week, which starts on Monday       |
+| `month`   | The first time this month                              |
+| `first`   | The first time ever                                    |
+| `stayed`  | The first time since 30 days have passed after `first` |
 
-Days, weeks and months are in UTC. The device works out `week` and `month` itself from the day it last sent a message, so no ID is needed to tell a returning device from a new one. For `stayed` it also keeps the day of its first message, until that flag is sent or the person says no.
+Days, weeks and months are in UTC. The device works out `week`, `month` and `first` itself from the day it last sent a message, so no ID is needed to tell a returning device from a new one. For `stayed` it also keeps the day of its first message, until that flag is sent or the person says no.
 
 ## What the numbers mean
 
 - A day's `devices` are the devices used that day, the sum of `week` over a week is that week's devices, and the sum of `month` is that month's.
-- `stayed` is how many devices reached 30 days that day. A device sends it with its first message from day 30 on, however long it was away. Someone who said no in between never sends it. It's a number to watch grow, not a share: the counter isn't told which messages are a device's first.
+- `first` is how many devices were new that day. `stayed` next to the `first` of a month earlier says how many people keep MaxHQ. A device sends `stayed` with its first message from day 30 on, however long it was away. Someone who said no in between never sends it, so the real share is a little higher. Each flag is true once at most, so it can't follow a device.
 - They count devices, not people. Someone with a Mac and a phone who said yes on both counts twice. Servers and containers never count, since `maxd` sends nothing.
 - They only hold the people who said yes, so the real number is higher.
-- Installing the app again starts over, and can count a device twice in a week or month.
+- Installing the app again starts over: the device counts as new, and maybe twice in a week or month.
 - Anyone can send a message, so take the totals as a good guess and not as proof.
 
 ## Setting it up
@@ -67,4 +75,4 @@ Keep `[observability]` off, and turn on neither Logpush nor `wrangler tail`. Clo
 pnpm --filter ./counter run stats
 ```
 
-It shows the devices by day, week and month, and which systems and versions were used.
+It shows the devices and the new ones by day, week and month, how many stayed, and which systems and versions were used.

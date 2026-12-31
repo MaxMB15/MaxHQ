@@ -112,9 +112,9 @@ export const Security = () => {
 								),
 							},
 							{
-								title: t("Nothing counted without a yes"),
+								title: t("No data collected about you"),
 								body: t(
-									"The apps can tell us once a day that someone used them, and only after you say yes. maxd sends us nothing, and none of them report crashes. The agent CLIs still talk to their own vendors, as they do without MaxHQ."
+									"MaxHQ never collects data about you. The one thing it can tell us, and only after you say yes, is that someone used it. maxd sends us nothing. The agent CLIs still talk to their own vendors, as they do without MaxHQ."
 								),
 							},
 						]}
