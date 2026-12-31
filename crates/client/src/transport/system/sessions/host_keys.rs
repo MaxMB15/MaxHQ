@@ -17,10 +17,11 @@ use russh::keys::ssh_key::certificate::CertType;
 use russh::keys::ssh_key::known_hosts::{Entry, HostPatterns, Marker};
 use russh::keys::ssh_key::public::KeyData;
 use russh::keys::{Algorithm, Certificate, HashAlg, PublicKey, PublicKeyOrCertificate};
-use russh::{AlgorithmKind, Preferred};
+use russh::{AlgorithmKind, Names, Preferred};
 use tracing::debug;
 
 use super::{Plan, Policy};
+use crate::transport::channel::Agreed;
 use crate::transport::DialError;
 
 /// What a login knows of the host's keys before it connects.
@@ -305,6 +306,7 @@ pub(super) struct Checker {
     /// Where a new key goes, and the name it goes under.
     pub learn: Option<(PathBuf, String)>,
     pub verdict: Arc<Mutex<Option<Verdict>>>,
+    pub agreed: Agreed,
 }
 
 impl client::Handler for Checker {
@@ -331,5 +333,15 @@ impl client::Handler for Checker {
         }
         *self.verdict.lock().unwrap_or_else(PoisonError::into_inner) = Some(verdict);
         Ok(verdict.trusts())
+    }
+
+    async fn kex_done(
+        &mut self,
+        _shared_secret: Option<&[u8]>,
+        names: &Names,
+        _session: &mut client::Session,
+    ) -> Result<(), Self::Error> {
+        self.agreed.note(names);
+        Ok(())
     }
 }

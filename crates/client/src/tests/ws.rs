@@ -40,7 +40,15 @@ fn cert(name: &str) -> Cert {
 /// A TLS listener on 127.0.0.1 showing `cert`. Each stream that finishes
 /// the handshake goes to the test.
 async fn listen(cert: &Cert) -> (u16, mpsc::UnboundedReceiver<TlsStream<TcpStream>>) {
-    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    listen_as(cert, maxhq_pq::tls::provider()).await
+}
+
+/// [`listen`] on `provider`, such as an older `maxd`'s.
+async fn listen_as(
+    cert: &Cert,
+    provider: rustls::crypto::CryptoProvider,
+) -> (u16, mpsc::UnboundedReceiver<TlsStream<TcpStream>>) {
+    let provider = Arc::new(provider);
     let key = PrivateKeyDer::from(PrivatePkcs8KeyDer::from(cert.key.clone()));
     let config = rustls::ServerConfig::builder_with_provider(provider)
         .with_safe_default_protocol_versions()
@@ -143,6 +151,25 @@ async fn only_the_pinned_certificate_connects() {
     let err = failure(ws.tls(&route("127.0.0.1", port, &right.pin)).await);
     assert_eq!(err.reason, "the device showed a different certificate");
     assert!(!err.host_down);
+}
+
+/// Both ends agree with ML-KEM when both have it, and an older `maxd` still
+/// connects, with X25519.
+#[tokio::test]
+async fn the_link_says_how_its_keys_were_agreed() {
+    let old = rustls::crypto::ring::default_provider();
+    for (provider, expected) in [(maxhq_pq::tls::provider(), true), (old, false)] {
+        let cert = cert("devbox.lan");
+        let (port, mut streams) = listen_as(&cert, provider).await;
+        let ws = PhoneWs::new();
+        let to = [route("127.0.0.1", port, &cert.pin)];
+        let routes = ws.trust(device(), &to, &signing().0, &ending().0);
+        let (conn, _server) = tokio::join!(ws.dial(&routes[0], None, Some(device())), async {
+            let tls = accepted(&mut streams).await;
+            tokio_tungstenite::accept_async(tls).await.unwrap()
+        });
+        assert_eq!(conn.unwrap().rest.post_quantum, Some(expected));
+    }
 }
 
 #[tokio::test]

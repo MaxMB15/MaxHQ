@@ -7887,6 +7887,12 @@ export type DeviceLink = {
 	 */
 	protocol_mismatch?: ProtocolRange | null,
 	/**
+	 *  Whether the last connection agreed on its keys in a way a quantum
+	 *  computer couldn't undo from a recording. Unset when the client can't
+	 *  tell, as with an OpenSSH that doesn't say, and for this machine.
+	 */
+	post_quantum?: boolean | null,
+	/**
 	 *  The agents with inbox changes waiting in the app's outbox to go out
 	 *  through this link, in ID order. The client leaves it empty, and the
 	 *  app's view fills it in.

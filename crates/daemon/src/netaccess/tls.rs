@@ -66,16 +66,15 @@ pub fn load(folder: &Folder) -> io::Result<Tls> {
         }
     };
     let pin = pin(&cert);
-    let config =
-        ServerConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
-            .with_safe_default_protocol_versions()
-            .and_then(|config| {
-                config.with_no_client_auth().with_single_cert(
-                    vec![CertificateDer::from(cert)],
-                    PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(key)),
-                )
-            })
-            .map_err(io::Error::other)?;
+    let config = ServerConfig::builder_with_provider(Arc::new(maxhq_pq::tls::provider()))
+        .with_safe_default_protocol_versions()
+        .and_then(|config| {
+            config.with_no_client_auth().with_single_cert(
+                vec![CertificateDer::from(cert)],
+                PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(key)),
+            )
+        })
+        .map_err(io::Error::other)?;
     Ok(Tls {
         config: Arc::new(config),
         pin,
@@ -97,6 +96,8 @@ mod tests {
         let again = load(&folder).unwrap();
         assert_eq!(first.pin, again.pin);
         assert_eq!(first.pin.len(), 43);
+        let groups = &first.config.crypto_provider().kx_groups;
+        assert!(maxhq_pq::tls::is_post_quantum(groups[0].name()));
         let mode =
             fsmode::mode_of(&std::fs::metadata(dir.path().join("netaccess").join(FILE)).unwrap());
         assert_eq!(mode & 0o777, 0o600);

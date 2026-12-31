@@ -206,6 +206,7 @@ impl Merge {
                 capabilities: None,
                 protocol: None,
                 protocol_mismatch: None,
+                post_quantum: None,
                 waiting: waiting_for(&self.waiting, spec.id),
                 claim: None,
             },
@@ -822,6 +823,7 @@ pub(crate) mod tests {
             capabilities: None,
             protocol: None,
             protocol_mismatch: None,
+            post_quantum: None,
             waiting: Vec::new(),
             claim: None,
         }))

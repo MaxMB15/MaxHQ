@@ -47,6 +47,7 @@ pub(crate) fn spawn(mut command: std::process::Command, program: &str) -> Result
         writer: Box::new(stdin),
         rest: Rest {
             stderr: Some(StderrTail::read(stderr)),
+            post_quantum: None,
             _keep: Some(Box::new(child)),
         },
     })

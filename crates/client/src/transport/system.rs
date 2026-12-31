@@ -253,7 +253,10 @@ pub(crate) fn ssh_reason(text: &str) -> DialError {
         let line = text
             .lines()
             .map(str::trim)
-            .find(|line| !line.is_empty() && !line.starts_with("Warning:"))
+            .find(|line| {
+                // OpenSSH stars each line of its warning about old servers.
+                !line.is_empty() && !line.starts_with("Warning:") && !line.starts_with("** ")
+            })
             .unwrap_or("SSH failed");
         DialError::refused(shorten(line))
     }

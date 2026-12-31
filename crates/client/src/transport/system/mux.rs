@@ -58,6 +58,7 @@ impl Masters {
             return Err(DialError::refused("that route can't go in an ssh command"));
         }
         let session = self.session(host, config, pin).await?;
+        let post_quantum = post_quantum(config, session.control_socket());
         let spawned = session
             .arc_raw_command(command)
             .stdin(Stdio::piped())
@@ -85,6 +86,7 @@ impl Masters {
             writer: Box::new(stdin),
             rest: Rest {
                 stderr: Some(StderrTail::read(stderr)),
+                post_quantum,
                 _keep: Some(Box::new(child)),
             },
         })
@@ -245,6 +247,22 @@ fn known_hosts(config: Option<&SshConfig>) -> KnownHosts {
     }
 }
 
+/// How ssh's warning about a key exchange a quantum computer could undo
+/// starts, in its log.
+const WEAK_KEX: &str = "** WARNING: connection is not using a post-quantum key exchange";
+
+/// Whether the master at `control` agreed on its keys in a way a quantum
+/// computer couldn't undo from a recording. OpenSSH 10.1 and later warn in
+/// the master's log when it didn't, unless your config quiets them, so no
+/// warning says it did. An older ssh says nothing, and neither does this.
+fn post_quantum(config: Option<&SshConfig>, control: &Path) -> Option<bool> {
+    if !config?.warns_of_weak_kex() {
+        return None;
+    }
+    let log = std::fs::read_to_string(control.with_file_name("log")).ok()?;
+    Some(!log.contains(WEAK_KEX))
+}
+
 /// What an SSH login failure means for the app.
 fn ssh_failure(err: &openssh::Error) -> DialError {
     let text = match err {
@@ -258,6 +276,36 @@ fn ssh_failure(err: &openssh::Error) -> DialError {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::tests::TempDir;
+
+    #[test]
+    fn sshs_own_warning_says_how_the_keys_were_agreed() {
+        let dir = TempDir::new();
+        let control = dir.path().join("master");
+        let log = dir.path().join("log");
+        let warns = SshConfig::parse("hostname devbox\nwarnweakcrypto yes\nloglevel INFO\n");
+        assert_eq!(post_quantum(Some(&warns), &control), None, "no log");
+        std::fs::write(&log, "").unwrap();
+        assert_eq!(post_quantum(Some(&warns), &control), Some(true));
+        std::fs::write(
+            &log,
+            "** WARNING: connection is not using a post-quantum key exchange algorithm.\r\n",
+        )
+        .unwrap();
+        assert_eq!(post_quantum(Some(&warns), &control), Some(false));
+
+        // These don't warn, so a quiet log says nothing.
+        for quiet in [
+            "hostname devbox\nloglevel INFO\n",
+            "hostname devbox\nwarnweakcrypto no\nloglevel INFO\n",
+            "hostname devbox\nwarnweakcrypto yes\nloglevel QUIET\n",
+            "hostname devbox\nwarnweakcrypto yes\nloglevel ERROR\n",
+        ] {
+            let config = SshConfig::parse(quiet);
+            assert_eq!(post_quantum(Some(&config), &control), None, "{quiet}");
+        }
+        assert_eq!(post_quantum(None, &control), None);
+    }
 
     #[test]
     fn host_key_policy_follows_the_config() {

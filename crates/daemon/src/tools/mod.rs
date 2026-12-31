@@ -83,8 +83,7 @@ pub struct Npm(reqwest::Client);
 impl Npm {
     /// A registry client.
     pub fn new() -> Self {
-        // reqwest is built without a TLS crypto provider of its own.
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        maxhq_pq::tls::install();
         Self(
             reqwest::Client::builder()
                 .timeout(LATEST_WAIT)

@@ -1,6 +1,9 @@
 {
+	"Encryption": "Verschlüsselung",
 	"Linked devices can use this Mac's models_windows": "Verbundene Geräte dürfen die Modelle dieses PCs nutzen",
 	"Linked devices can use this Mac's models_linux": "Verbundene Geräte dürfen die Modelle dieses Computers nutzen",
+	"Post-quantum": "Post-Quanten",
+	"Standard": "Standard",
 	"this Mac_windows": "dieser PC",
 	"this Mac_linux": "dieser Computer",
 	"This Mac_windows": "Dieser PC",

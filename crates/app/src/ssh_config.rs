@@ -845,6 +845,7 @@ mod tests {
             }),
             protocol,
             protocol_mismatch: None,
+            post_quantum: None,
             waiting: Vec::new(),
             routes: Vec::new(),
             claim: None,

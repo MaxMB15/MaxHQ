@@ -24,6 +24,7 @@ ws = [
     "dep:http-body-util",
     "dep:hyper",
     "dep:hyper-util",
+    "dep:maxhq-pq",
     "dep:ring",
     "dep:rustls",
     "dep:subtle",
@@ -43,6 +44,7 @@ hyper = { workspace = true, optional = true }
 hyper-util = { workspace = true, optional = true }
 maxhq-core.workspace = true
 maxhq-os.workspace = true
+maxhq-pq = { workspace = true, optional = true }
 maxhq-protocol.workspace = true
 maxhq-transfer.workspace = true
 maxhq-wire.workspace = true

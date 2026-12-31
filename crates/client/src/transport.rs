@@ -130,6 +130,7 @@ impl Conn {
             writer,
             rest: Rest {
                 stderr: None,
+                post_quantum: None,
                 _keep: None,
             },
         }
@@ -140,6 +141,10 @@ impl Conn {
 pub(crate) struct Rest {
     /// What `maxd proxy` wrote to stderr, for SSH.
     stderr: Option<StderrTail>,
+    /// Whether a quantum computer couldn't open a recording of the stream,
+    /// from how its keys were agreed. Unset when nothing says, and for a
+    /// stream that never leaves this machine.
+    pub post_quantum: Option<bool>,
     /// Keeps the far side open, such as the local `ssh` process.
     _keep: Option<Box<dyn Send>>,
 }

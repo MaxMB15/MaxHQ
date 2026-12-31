@@ -2,11 +2,15 @@
 // Copyright (c) 2026 Max Boksem
 
 //! What russh logins share: a session channel as the streams a [`Conn`]
-//! takes, and what a russh failure means for the app. The phone's SSH
+//! takes, how the keys were agreed, and what a russh failure means for the
+//! app. The phone's SSH
 //! uses them, and so do the russh logins on Windows.
 
+use std::sync::{Arc, OnceLock};
+
 use russh::client::Msg;
-use russh::{Channel, ChannelMsg, ChannelWriteHalf};
+use russh::kex::MLKEM768X25519_SHA256;
+use russh::{Channel, ChannelMsg, ChannelWriteHalf, Names};
 use tokio::io::AsyncWriteExt;
 use tokio::task::JoinHandle;
 
@@ -25,6 +29,24 @@ pub(crate) const REASONS: Reasons = Reasons {
     timed_out: "SSH timed out",
     closed: "the SSH connection closed",
 };
+
+/// How a login's keys were agreed, which its handler hears once they are.
+/// russh offers ML-KEM-768 beside X25519 first, and takes X25519 alone from
+/// a server without it.
+#[derive(Clone, Default)]
+pub(crate) struct Agreed(Arc<OnceLock<bool>>);
+
+impl Agreed {
+    /// Notes what the two sides picked.
+    pub fn note(&self, names: &Names) {
+        let _ = self.0.set(names.kex == MLKEM768X25519_SHA256);
+    }
+
+    /// Whether a quantum computer couldn't undo it from a recording.
+    pub fn post_quantum(&self) -> Option<bool> {
+        self.0.get().copied()
+    }
+}
 
 /// A channel as streams: its data for the link and its stderr for the
 /// tail, with the task that moves them and the half that closes it.

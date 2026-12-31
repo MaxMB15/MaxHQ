@@ -938,6 +938,18 @@ mod tests {
             Ok(matches!(key, PublicKeyOrCertificate::PublicKey { key, .. }
                 if key.key_data() == self.host_key.key_data()))
         }
+
+        /// Every session here agrees on its keys with ML-KEM too, as an
+        /// editor's OpenSSH does.
+        async fn kex_done(
+            &mut self,
+            _shared_secret: Option<&[u8]>,
+            names: &russh::Names,
+            _session: &mut client::Session,
+        ) -> Result<(), Self::Error> {
+            assert_eq!(names.kex, russh::kex::MLKEM768X25519_SHA256);
+            Ok(())
+        }
     }
 
     /// A server whose processes run as this test's own user in `work`,

@@ -3486,6 +3486,7 @@ dependencies = [
  "maxhq-hold",
  "maxhq-mobile",
  "maxhq-os",
+ "maxhq-pq",
  "maxhq-protocol",
  "maxhq-term",
  "maxhq-transfer",
@@ -3571,6 +3572,7 @@ dependencies = [
  "hyper-util",
  "maxhq-core",
  "maxhq-os",
+ "maxhq-pq",
  "maxhq-protocol",
  "maxhq-transfer",
  "maxhq-wire",
@@ -3638,6 +3640,7 @@ dependencies = [
  "maxhq-core",
  "maxhq-fetch",
  "maxhq-os",
+ "maxhq-pq",
  "maxhq-protocol",
  "maxhq-speech",
  "maxhq-system-model",
@@ -3653,7 +3656,6 @@ dependencies = [
  "png",
  "reqwest",
  "rustix",
- "rustls",
  "serde",
  "serde_json",
  "specta",
@@ -3690,9 +3692,9 @@ dependencies = [
 name = "maxhq-fetch"
 version = "1.1.1"
 dependencies = [
+ "maxhq-pq",
  "reqwest",
  "ring",
- "rustls",
  "tokio",
 ]
 
@@ -3754,6 +3756,17 @@ dependencies = [
  "tokio",
  "tracing",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "maxhq-pq"
+version = "1.1.1"
+dependencies = [
+ "criterion",
+ "curve25519-dalek",
+ "ml-kem",
+ "rcgen",
+ "rustls",
 ]
 
 [[package]]
@@ -3956,9 +3969,9 @@ dependencies = [
 
 [[package]]
 name = "ml-kem"
-version = "0.3.3"
+version = "0.3.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a9ba01ebcf90f6aff8e9b9f55bb69b19e6250e4ade5787d0040eaa27dd226238"
+checksum = "84ca78b66f46050d49fa21693ae8adab2081d8101b65d8067316b6b70b64a0d1"
 dependencies = [
  "hybrid-array",
  "kem",
@@ -3967,17 +3980,19 @@ dependencies = [
  "rand_core 0.10.1",
  "sha3",
  "shake",
+ "zeroize",
 ]
 
 [[package]]
 name = "module-lattice"
-version = "0.2.3"
+version = "0.2.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0c61b87c9683ab7cb1c6871d261ad5479b6b10ceb52c4352aaca3b5d35a8febe"
+checksum = "c4a1e412c8ee83a1c678f427806219c49c96b2511b9f07497514f0e43fb26155"
 dependencies = [
  "ctutils",
  "hybrid-array",
  "num-traits",
+ "zeroize",
 ]
 
 [[package]]

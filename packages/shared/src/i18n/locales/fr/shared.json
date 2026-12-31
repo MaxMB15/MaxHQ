@@ -1,6 +1,9 @@
 {
+	"Encryption": "Chiffrement",
 	"Linked devices can use this Mac's models_windows": "Les appareils associés peuvent utiliser les modèles de ce PC",
 	"Linked devices can use this Mac's models_linux": "Les appareils associés peuvent utiliser les modèles de cet ordinateur",
+	"Post-quantum": "Post-quantique",
+	"Standard": "Standard",
 	"this Mac_windows": "ce PC",
 	"this Mac_linux": "cet ordinateur",
 	"This Mac_windows": "Ce PC",

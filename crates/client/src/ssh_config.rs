@@ -59,6 +59,12 @@ pub(crate) struct SshConfig {
     /// `IdentitiesOnly`: offer only the keys the identity files name.
     #[cfg_attr(not(any(windows, feature = "russh")), allow(dead_code))]
     pub identities_only: bool,
+    /// Whether this ssh warns about weak crypto, as 10.1 and later do
+    /// unless `WarnWeakCrypto` says not to. An older one prints no such
+    /// option.
+    pub warn_weak_crypto: bool,
+    /// `LogLevel`, as `ssh -G` prints it.
+    pub log_level: Option<String>,
 }
 
 impl SshConfig {
@@ -104,6 +110,8 @@ impl SshConfig {
                     config.global_known_hosts_files = known_hosts_files(value);
                 }
                 "identityfile" => config.identity_files.push(value.to_owned()),
+                "warnweakcrypto" => config.warn_weak_crypto = value.eq_ignore_ascii_case("yes"),
+                "loglevel" => config.log_level = Some(value.to_ascii_lowercase()),
                 "identitiesonly" => config.identities_only = value.eq_ignore_ascii_case("yes"),
                 _ => {}
             }
@@ -119,6 +127,14 @@ impl SshConfig {
             self.strict_host_key_checking.as_deref(),
             Some("accept-new" | "false" | "no" | "off")
         )
+    }
+
+    /// Whether ssh logs a warning when a connection's key exchange isn't
+    /// post-quantum.
+    #[cfg(all(unix, feature = "system-ssh"))]
+    pub fn warns_of_weak_kex(&self) -> bool {
+        let level = self.log_level.as_deref().unwrap_or("info");
+        self.warn_weak_crypto && !matches!(level, "quiet" | "fatal" | "error")
     }
 
     /// The hosts the route passes through before this one, nearest first:
