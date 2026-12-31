@@ -29,7 +29,7 @@ class PushNoteTest {
 
   @Test
   fun anOpenedPushShowsWhatItSays() {
-    val note = PushNote.of(data, "fallback", key)
+    val note = PushNote.of(data, "fallback", PushOpenTest.paired(key))
     assertEquals("0000-note", note.id)
     assertEquals("Fix the merge", note.title)
     assertEquals("Run cargo test --workspace?", note.text)
@@ -55,9 +55,9 @@ class PushNoteTest {
     val wrong = key.copyOf().also { it[5] = (it[5].toInt() xor 1).toByte() }
     for (note in
       listOf(
-        PushNote.of(data, "fallback", null),
-        PushNote.of(data, "fallback", wrong),
-        PushNote.of(data + ("c" to "not base64"), "fallback", key),
+        PushNote.of(data, "fallback", PushOpenTest.paired(null)),
+        PushNote.of(data, "fallback", PushOpenTest.paired(wrong)),
+        PushNote.of(data + ("c" to "not base64"), "fallback", PushOpenTest.paired(key)),
       )) {
       assertEquals("MaxHQ", note.title)
       assertEquals("An agent needs you", note.text)
@@ -72,19 +72,19 @@ class PushNoteTest {
   @Test
   fun theKeyIsLeftAsItCame() {
     val copy = key.copyOf()
-    PushNote.of(data, "fallback", copy)
+    PushNote.of(data, "fallback", PushOpenTest.paired(copy))
     assertEquals(key.toList(), copy.toList())
   }
 
   @Test
   fun aPushWithoutAnIdTakesTheFallback() {
-    assertEquals("fallback", PushNote.of(data - "n", "fallback", key).id)
-    assertEquals("fallback", PushNote.of(data + ("n" to ""), "fallback", key).id)
+    assertEquals("fallback", PushNote.of(data - "n", "fallback", PushOpenTest.paired(key)).id)
+    assertEquals("fallback", PushNote.of(data + ("n" to ""), "fallback", PushOpenTest.paired(key)).id)
   }
 
   @Test
   fun otherKindsAreNotPrompts() {
-    val note = PushNote.of(data - "a" - "e" + ("k" to "finished"), "fallback", key)
+    val note = PushNote.of(data - "a" - "e" + ("k" to "finished"), "fallback", PushOpenTest.paired(key))
     assertEquals("finished", note.channel)
     assertFalse(note.prompt)
     assertNull(note.category)
@@ -126,7 +126,7 @@ class PushNoteTest {
       assertEquals(category, PushNote.categoryOf(category, null))
     }
     assertNull(PushNote.categoryOf("action-other", null))
-    val note = PushNote.of(data + ("a" to "action-value"), "fallback", key)
+    val note = PushNote.of(data + ("a" to "action-value"), "fallback", PushOpenTest.paired(key))
     assertEquals("action-value", note.category)
     assertTrue(note.prompt)
   }
@@ -134,7 +134,7 @@ class PushNoteTest {
   @Test
   fun aRunThatWaitsKeepsItsCategoryForReject() {
     assertEquals("run-gate", PushNote.categoryOf("run-gate", null))
-    val note = PushNote.of(data + ("a" to "run-gate"), "fallback", key)
+    val note = PushNote.of(data + ("a" to "run-gate"), "fallback", PushOpenTest.paired(key))
     assertEquals("run-gate", note.category)
   }
 

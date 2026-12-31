@@ -125,6 +125,13 @@ pub struct PushToken {
     /// was a choice is an APNs one.
     #[serde(default)]
     pub service: PushService,
+    /// The phone's X-Wing key, X25519 and ML-KEM-768 in one, as base64 of
+    /// its 1,216 bytes. A device that reads it seals pushes to it in place
+    /// of the X25519 key from pairing, so nobody who kept one can open it
+    /// with a quantum computer later. A phone that can't open such a push
+    /// leaves it out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hybrid_public: Option<String>,
 }
 
 /// The service a push goes through.
@@ -266,6 +273,7 @@ mod tests {
             environment: PushEnvironment::Sandbox,
             kinds: vec![PushKind::NeedsInput, PushKind::Limit],
             service: PushService::Apns,
+            hybrid_public: None,
         };
         let printed = format!("{token:?}");
         assert!(!printed.contains("test-not-a-real-token"), "{printed}");

@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Max Boksem
 
-//! The phone's own keys: an ed25519 seed for SSH and an X25519 private key
-//! that devices seal pushes to, each made once and kept in the Keychain,
+//! The phone's own keys: an ed25519 seed for SSH, and an X25519 private key
+//! and an X-Wing seed that devices seal pushes to, each made once and kept in the Keychain,
 //! or on Android under an Android Keystore key, on this phone only,
 //! readable after the first unlock so the app can reconnect in the
 //! background and the notification extension or push service can open a
@@ -69,6 +69,22 @@ pub fn forget_token(store: &dyn KeyStore, device: DeviceId) -> Result<(), String
 /// to seal pushes to.
 pub fn push_public(private: &[u8; 32]) -> String {
     STANDARD.encode(MontgomeryPoint::mul_base_clamped(*private).to_bytes())
+}
+
+/// The public half of the X-Wing key made from the seed `private`, as
+/// base64, for a device to seal pushes to in place of [`push_public`]'s.
+pub fn push_hybrid(private: &[u8; 32]) -> String {
+    STANDARD.encode(maxhq_pq::seal::public(private))
+}
+
+/// Whether what opens a push on this phone can open one sealed to
+/// [`push_hybrid`]. The iPhone's extension uses CryptoKit, which has X-Wing
+/// from iOS 26. Android's push service asks this core.
+pub fn opens_hybrid() -> bool {
+    #[cfg(target_os = "ios")]
+    return objc2::available!(ios = 26.0);
+    #[cfg(not(target_os = "ios"))]
+    true
 }
 
 /// The system's store: the Keychain, or the Android Keystore through the

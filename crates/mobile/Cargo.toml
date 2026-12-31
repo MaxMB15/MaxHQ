@@ -22,6 +22,7 @@ maxhq-client = { workspace = true, features = ["ws"] }
 maxhq-core.workspace = true
 # The phone's data stays out of backups.
 maxhq-os.workspace = true
+maxhq-pq.workspace = true
 maxhq-protocol.workspace = true
 serde.workspace = true
 serde_json.workspace = true
@@ -35,6 +36,10 @@ zeroize = { workspace = true, features = ["serde"] }
 # reaches over JNI once the VM loads the core.
 [target.'cfg(target_os = "android")'.dependencies]
 jni.workspace = true
+
+# Which iOS it is, for what its CryptoKit can open.
+[target.'cfg(target_os = "ios")'.dependencies]
+objc2.workspace = true
 
 [dev-dependencies]
 tracing-subscriber.workspace = true

@@ -457,7 +457,7 @@ The card's steps have links and copy buttons.
 6. Under Send the key, choose or drop the `.p8` file as the Private key, tick the devices that push to phones and click Send. Then Move to Trash, or Move to Recycle Bin on Windows, removes the downloaded file. Your computer keeps no copy.
 
 - Push keys devices hold: a device holds one key, so sending another replaces it. Forget deletes it, and that device stops pushing.
-- What a push says is sealed to the phone's own key, so Apple can't read it.
+- What a push says is sealed to the phone's own key, so Apple can't read it. On an iPhone with iOS 26 or later, the seal also holds against a quantum computer that someone may have years from now. An older iPhone gets the seal it opens.
 
 ## Android pushes: the Firebase key
 
@@ -473,4 +473,4 @@ Android pushes, under Phones below Phone pushes, sends a Firebase service accoun
 
 - Firebase keys devices hold: each line names the key's project and service account. A device holds one Firebase key, so sending another replaces it. Forget deletes it, and that device stops pushing to Android phones.
 - To revoke the key itself, delete it under the service account's Keys in the Google Cloud console.
-- What a push says is sealed to the phone's own key, so Google can't read it.
+- What a push says is sealed to the phone's own key, so Google can't read it. The seal also holds against a quantum computer that someone may have years from now.

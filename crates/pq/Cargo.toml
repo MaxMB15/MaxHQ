@@ -1,12 +1,13 @@
 [package]
 name = "maxhq-pq"
-description = "Post-quantum key exchange for MaxHQ's TLS, always beside X25519"
+description = "Post-quantum key exchange for MaxHQ's TLS and pushes, always beside X25519"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 publish.workspace = true
 
 [dependencies]
+hpke.workspace = true
 ml-kem.workspace = true
 rustls.workspace = true
 
@@ -14,6 +15,8 @@ rustls.workspace = true
 criterion.workspace = true
 curve25519-dalek.workspace = true
 rcgen.workspace = true
+serde.workspace = true
+serde_json.workspace = true
 
 [[bench]]
 name = "handshake"

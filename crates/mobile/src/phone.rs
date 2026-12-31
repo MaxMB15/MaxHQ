@@ -109,6 +109,9 @@ struct Shared {
     on_screen: AtomicBool,
     sign_ins: Arc<SignIns>,
     key: PhoneKey,
+    /// The public half of the X-Wing key devices seal pushes to, as base64,
+    /// when this phone can open those.
+    push_hybrid: Option<String>,
 }
 
 impl Core {
@@ -140,6 +143,15 @@ impl Core {
             .map_err(|error| failed(format!("Couldn't read the phone's books: {error}")))?;
         let seed = keys::seed(&*store, Key::Ssh).map_err(failed)?;
         let push_public = keys::push_public(&*keys::seed(&*store, Key::Push).map_err(failed)?);
+        // Without it, devices seal to the key above, so the phone opens anyway.
+        let push_hybrid = keys::opens_hybrid()
+            .then(|| keys::seed(&*store, Key::PushHybrid))
+            .transpose()
+            .unwrap_or_else(|error| {
+                tracing::warn!(%error, "couldn't make the phone's post-quantum push key");
+                None
+            })
+            .map(|seed| keys::push_hybrid(&seed));
         let runtime = maxhq_os::rt::workers()
             .worker_threads(2)
             .thread_name("maxhq-core")
@@ -189,6 +201,7 @@ impl Core {
                 line,
                 push_public,
             },
+            push_hybrid,
         });
         let open = Arc::clone(&shared);
         runtime.spawn(async move { open.app.devices().set_foreground(true).await });
@@ -377,9 +390,20 @@ impl Core {
     }
 
     /// Keeps the push token and kinds, and gives them to every device the
-    /// phone links to, now and each time a link comes back.
+    /// phone links to, now and each time a link comes back, with the key to
+    /// seal its pushes to.
     pub fn push_token(&self, push: PushToken) {
+        let push = self.with_push_key(push);
         self.shared.app.devices().set_push_token(push);
+    }
+
+    /// `push` with the post-quantum key to seal to, when this phone opens
+    /// such a seal.
+    pub(crate) fn with_push_key(&self, push: PushToken) -> PushToken {
+        PushToken {
+            hybrid_public: self.shared.push_hybrid.clone(),
+            ..push
+        }
     }
 
     /// Says which agent is on screen, if any, so no device pushes about it,

@@ -39,7 +39,8 @@ use serde_json::Value;
 #[cfg(any(target_os = "ios", target_os = "macos"))]
 pub use crate::keys::Keychain;
 pub use crate::keys::{
-    forget_token, push_public, save_token, seed, token, Key, KeyStore, MemoryStore, Token,
+    forget_token, push_hybrid, push_public, save_token, seed, token, Key, KeyStore, MemoryStore,
+    Token,
 };
 pub use crate::phone::{Core, PairedDevice, PairedMac, PhoneKey};
 
@@ -914,6 +915,11 @@ mod tests {
         let core = data.open(Arc::clone(&store));
         let push = seed(&*store, Key::Push).unwrap();
         assert_eq!(core.key().push_public, push_public(&push));
+        // Its post-quantum key goes to every device with the token.
+        let seed = seed(&*store, Key::PushHybrid).unwrap();
+        assert_ne!(*seed, *push);
+        let given = core.with_push_key(serde_json::from_value(token()).unwrap());
+        assert_eq!(given.hybrid_public, Some(push_hybrid(&seed)));
         let wrong = futures_lite(core.pair("https://example.com", "iPhone")).unwrap_err();
         assert_eq!(
             wrong,

@@ -16,8 +16,7 @@ final class NotificationService: UNNotificationServiceExtension {
         guard
             let content = request.content.mutableCopy() as? UNMutableNotificationContent,
             let sealed = content.userInfo["c"] as? String,
-            let key = Self.pushKey(),
-            let message = try? PushOpen.message(sealed, key: key)
+            let message = try? PushOpen.message(sealed, keys: Self.pushKeys())
         else {
             contentHandler(request.content)
             return
@@ -35,12 +34,16 @@ final class NotificationService: UNNotificationServiceExtension {
         contentHandler(content)
     }
 
-    /// The push key the app keeps in the Keychain group the two share.
-    private static func pushKey() -> Data? {
+    /// The push keys the app keeps in the Keychain group the two share.
+    private static func pushKeys() -> PushKeys {
+        PushKeys(x25519: pushKey("x25519"), xwing: pushKey("xwing"))
+    }
+
+    private static func pushKey(_ account: String) -> Data? {
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: "maxhq.phone-key",
-            kSecAttrAccount as String: "x25519",
+            kSecAttrAccount as String: account,
             kSecReturnData as String: true,
             kSecMatchLimit as String: kSecMatchLimitOne,
         ]
