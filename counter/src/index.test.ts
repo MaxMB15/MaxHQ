@@ -8,7 +8,7 @@ import worker, { type Env } from "./index";
 
 const read = (name: string) => readFileSync(new URL(`../${name}`, import.meta.url), "utf8");
 
-const USE = { system: "mac", version: "1.2.0", week: true, month: false };
+const USE = { system: "mac", version: "1.2.0", week: true, month: false, stayed: false };
 
 /** The real SQL on a real SQLite, which is what D1 runs. */
 let db: DatabaseSync;
@@ -44,15 +44,24 @@ describe("the counter", () => {
 	it("adds each message to the day's totals", async () => {
 		expect((await send(USE)).status).toBe(204);
 		await send({ ...USE, month: true });
-		await send({ ...USE, week: false });
+		await send({ ...USE, week: false, stayed: true });
 		expect(rows()).toEqual([
-			{ day: "2027-01-04", system: "mac", version: "1.2.0", devices: 3, week: 2, month: 1 },
+			{
+				day: "2027-01-04",
+				system: "mac",
+				version: "1.2.0",
+				devices: 3,
+				week: 2,
+				month: 1,
+				stayed: 1,
+			},
 		]);
 	});
 
 	it("takes the bytes the app sends", async () => {
 		// The same message as in crates/app/src/counting/tests.rs.
-		const message = '{"system":"mac","version":"1.2.0","week":true,"month":true}';
+		const message =
+			'{"system":"mac","version":"1.2.0","week":true,"month":true,"stayed":false}';
 		expect((await send(message)).status).toBe(204);
 	});
 
@@ -89,6 +98,7 @@ describe("the counter", () => {
 		["no version", { ...USE, version: null }],
 		["a flag that isn't one", { ...USE, week: 5 }],
 		["a missing flag", { ...USE, month: undefined }],
+		["no word on staying", { ...USE, stayed: undefined }],
 		["anything more", { ...USE, id: 1 }],
 		["a list", [USE]],
 		["nothing", null],
@@ -114,7 +124,7 @@ describe("the counter", () => {
 		await send({ ...USE, month: true });
 		await send({ ...USE, month: true });
 		vi.setSystemTime(new Date("2027-01-05T12:00:00Z"));
-		await send({ ...USE, week: false });
+		await send({ ...USE, week: false, stayed: true });
 		const [days, weeks, months, systems] = read("stats.sql")
 			.replaceAll("'now'", "'2027-01-05'")
 			.split(/;\s*/)
@@ -125,7 +135,7 @@ describe("the counter", () => {
 			{ day: "2027-01-04", devices: 2 },
 		]);
 		expect(weeks).toEqual([{ week: "2027-W01", devices: 2 }]);
-		expect(months).toEqual([{ month: "2027-01", devices: 2 }]);
+		expect(months).toEqual([{ month: "2027-01", devices: 2, stayed: 1 }]);
 		expect(systems).toEqual([{ system: "mac", version: "1.2.0", days_used: 3 }]);
 	});
 });

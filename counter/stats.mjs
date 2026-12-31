@@ -9,7 +9,7 @@ import { readFileSync } from "node:fs";
 const TITLES = [
 	"Devices a day, over the last 30 days",
 	"Devices a week, from Monday",
-	"Devices a month",
+	"Devices a month, and those that reached 30 days in it",
 	"Systems and versions, in days used over the last 30 days",
 ];
 

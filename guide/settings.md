@@ -258,7 +258,7 @@ The Updates card, under General, shows this app's version and where its update s
 
 MaxHQ asks once, after an agent has finished a turn, whether it may count you. Until you say Yes it sends nothing. No and closing the question mean the same, and it doesn't ask again. The Privacy card, under General, changes the answer. On a phone it's in the phone app's Settings, and each device has its own answer.
 
-- Count this device: on, MaxHQ sends the people who make it one short message on a day you use it, at most once a day. It says which kind of system this is, MaxHQ's version, and whether that's the first time this week and this month. There's no name or ID in it, and nothing about your code, prompts, projects, agents, devices or accounts. Off stops it at once.
+- Count this device: on, MaxHQ sends the people who make it one short message on a day you use it, at most once a day. It says which kind of system this is, MaxHQ's version, and whether that's the first time this week and this month. Once, on the first day you use it 30 days or more after the first count, it also says you're still here. It never says how you use MaxHQ. There's no name or ID in it, and nothing about your code, prompts, projects, agents, devices or accounts. Off stops it at once.
 - What a yes sends: the message, word for word.
 - Last sent: the last message that left this device, and when.
 - Privacy policy opens the page that says what happens to the message.

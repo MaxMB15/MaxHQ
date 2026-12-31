@@ -11,5 +11,7 @@ CREATE TABLE IF NOT EXISTS uses (
 	-- How many of them for the first time that week and that month.
 	week INTEGER NOT NULL,
 	month INTEGER NOT NULL,
+	-- How many for the first time since 30 days after their first time.
+	stayed INTEGER NOT NULL,
 	PRIMARY KEY (day, system, version)
 ) STRICT, WITHOUT ROWID;

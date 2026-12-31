@@ -217,6 +217,16 @@ Until the upload key is set, `sign-android` says there's none, the release carri
 
 The next release signs and uploads `MaxHQ.apk` and `MaxHQ.aab`, names the Android build in `mobile.json` and the notes, and numbers it with the iPhone build's number, which is its version code. With Play App Signing, Google Play re-signs the App Bundle with its own key, so an app installed from Play and one installed from the release's APK can't update each other.
 
+### What the stores ask about privacy
+
+The apps count that someone uses MaxHQ, after a yes, and nothing else ([counter/README.md](../counter/README.md) has the message). Both stores need the same answers, before the first release built with `MAXHQ_COUNTER_URL`. The flag for 30 days changes none of them: it's one more yes or no in the same message.
+
+- **Privacy policy, for both:** `https://maxmb15.github.io/MaxHQ/privacy/`.
+- **App Store Connect, App Privacy:** data is collected. The one type is **Usage Data > Product Interaction**, used for **Analytics**, not linked to the user and not used for tracking. `apps/mobile/app.config.ts` says the same in the app's privacy manifest.
+- **Google Play, Data safety:** data is collected. The one type is **App activity > App interactions**, for **Analytics**. It's optional, encrypted in transit, and not shared, since Cloudflare only runs the counter for us. There's nothing to ask to delete, because no total leads back to anyone.
+
+Read each form's own words before you answer, since the stores change them.
+
 ### What isn't signed yet
 
 - The Windows installers have no code signature, so SmartScreen warns the first time someone runs one (**More info**, then **Run anyway**). The updater still checks each download's `.sig` from the update key. Signing them takes a code-signing certificate or Azure Trusted Signing, in a job that holds the key, as `sign-macos` does for the Mac.
