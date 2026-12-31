@@ -534,12 +534,7 @@ export const InboxScreen = ({ navigation }: ScreenProps<"Inbox">) => {
 			contentContainerStyle={styles.content}
 			keyboardShouldPersistTaps="handled"
 			refreshControl={refreshControl}
-			ListHeaderComponent={
-				<>
-					<MacSwitch view={whole} macs={macs} />
-					<CountingQuestion />
-				</>
-			}
+			ListHeaderComponent={<MacSwitch view={whole} macs={macs} />}
 			// Picking agents, a tap on a message would leave the list.
 			ListFooterComponent={
 				picked === null ? (
@@ -671,6 +666,7 @@ export const InboxScreen = ({ navigation }: ScreenProps<"Inbox">) => {
 				</Dispatcher>
 			)}
 			<RenameDialog dialog={dialog} />
+			<CountingQuestion />
 			<CustomSnoozeHost
 				onEditOptions={() => navigation.navigate("SettingsPage", { page: "agent-list" })}
 			/>

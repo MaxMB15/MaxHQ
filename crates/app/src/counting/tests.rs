@@ -111,13 +111,13 @@ fn at(text: &str) -> Timestamp {
 }
 
 fn use_of(week: bool, month: bool) -> String {
-    message(week, month, false)
+    message(week, month, false, false)
 }
 
-fn message(week: bool, month: bool, stayed: bool) -> String {
+fn message(week: bool, month: bool, first: bool, stayed: bool) -> String {
     let version = env!("CARGO_PKG_VERSION");
     format!(
-        r#"{{"system":"{SYSTEM}","version":"{version}","week":{week},"month":{month},"stayed":{stayed}}}"#
+        r#"{{"system":"{SYSTEM}","version":"{version}","week":{week},"month":{month},"first":{first},"stayed":{stayed}}}"#
     )
 }
 
@@ -151,13 +151,13 @@ fn a_yes_sends_this_and_nothing_else_once_a_day() {
         allow(&counter, &registry, true);
         assert_eq!(
             state(&counter, &registry, now).message,
-            use_of(true, true),
+            message(true, true, true, false),
             "the message is shown before it's sent"
         );
         count(&counter, &registry, now).await;
         count(&counter, &registry, Timestamp(now.0 + 5 * HOUR)).await;
 
-        let message = use_of(true, true);
+        let message = message(true, true, true, false);
         let request = format!(
             "POST /count HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\n\
              Content-Length: {}\r\nConnection: close\r\n\r\n{message}",
@@ -344,9 +344,9 @@ fn the_message_that_says_you_stayed_reaches_the_counter() {
         let (address, mut heard) = listen(TAKEN).await;
         let registry = registry();
         for (now, body) in [
-            ("2027-01-04T09:00:00Z", message(true, true, false)),
-            ("2027-02-03T09:00:00Z", message(true, true, true)),
-            ("2027-02-04T09:00:00Z", message(false, false, false)),
+            ("2027-01-04T09:00:00Z", message(true, true, true, false)),
+            ("2027-02-03T09:00:00Z", message(true, true, false, true)),
+            ("2027-02-04T09:00:00Z", message(false, false, false, false)),
         ] {
             // The app starts again between them.
             let counter = counter(&address);
@@ -368,7 +368,7 @@ fn a_no_forgets_the_first_day_for_good() {
     let kept_now = || kept(&registry.lock().unwrap()).unwrap();
     allow(&counter, &registry, true);
     let sent = counter.leaving(&registry.lock().unwrap(), first);
-    assert_eq!(sent, Some(use_of(true, true)));
+    assert_eq!(sent, Some(message(true, true, true, false)));
     assert!(kept_now().first_day.is_some());
     allow(&counter, &registry, false);
     assert_eq!(kept_now().first_day, None);

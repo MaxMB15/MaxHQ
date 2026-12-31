@@ -85,8 +85,11 @@ struct Use<'a> {
     week: bool,
     /// Whether it's the first one this month.
     month: bool,
+    /// Whether it's the first one ever.
+    first: bool,
     /// Whether it's the first one since 30 days have passed after the very
-    /// first. It's true once at most, so it can't follow a device.
+    /// first. Next to `first`, it tells how many people keep the app. Each is
+    /// true once at most, so neither can follow a device.
     stayed: bool,
 }
 
@@ -126,6 +129,7 @@ impl Kept {
             version: env!("CARGO_PKG_VERSION"),
             week: last.is_none_or(|last| week(last) != week(today)),
             month: last.is_none_or(|last| last.first_of_month() != today.first_of_month()),
+            first: last.is_none(),
             stayed: self.stayed(now),
         };
         serde_json::to_string(&what).expect("words and flags are always JSON")

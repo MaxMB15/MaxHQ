@@ -70,7 +70,7 @@ export const titleOf = (route: Route, t: Translate): { title: string; descriptio
 			return {
 				title: `${t("Privacy")} · MaxHQ`,
 				description: t(
-					"What MaxHQ can tell us, only after you say yes, what happens to it, and who else the app talks to."
+					"MaxHQ never collects data about you. What it can tell us, only after you say yes, what happens to it, and who else the app talks to."
 				),
 			};
 		case "download":

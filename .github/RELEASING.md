@@ -219,7 +219,7 @@ The next release signs and uploads `MaxHQ.apk` and `MaxHQ.aab`, names the Androi
 
 ### What the stores ask about privacy
 
-The apps count that someone uses MaxHQ, after a yes, and nothing else ([counter/README.md](../counter/README.md) has the message). Both stores need the same answers, before the first release built with `MAXHQ_COUNTER_URL`. The flag for 30 days changes none of them: it's one more yes or no in the same message.
+MaxHQ never collects data about the people who use it. The one thing it can tell us, and only after someone says yes, is that they used it ([counter/README.md](../counter/README.md) has the message). The stores still call that "collected": their forms ask about anything the app sends us, also when it can't be tied to a person. So answer yes to that, name this one type, and say it isn't linked to anyone. Both need it before the first release built with `MAXHQ_COUNTER_URL`.
 
 - **Privacy policy, for both:** `https://maxmb15.github.io/MaxHQ/privacy/`.
 - **App Store Connect, App Privacy:** data is collected. The one type is **Usage Data > Product Interaction**, used for **Analytics**, not linked to the user and not used for tracking. `apps/mobile/app.config.ts` says the same in the app's privacy manifest.

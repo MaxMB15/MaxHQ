@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Max Boksem
 
-import { act, fireEvent, render, screen } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { beforeEach, describe, expect, it, type MockInstance, vi } from "vitest";
 
 import { ServicesProvider, useServices, type Services } from "@/app/services";
 import { mockSource } from "@/data/mock-source";
@@ -71,13 +71,29 @@ const busy = async (services: Services) => {
 
 const finish = (services: Services) => setAgents(services, () => "idle");
 
-const question = () => screen.queryByRole("region", { name: "Can we count you?" });
+const question = () => screen.queryByRole("alertdialog", { name: "Can we count you?" });
+/** Waits for the dialog to fade out. */
+const gone = () => waitFor(() => expect(question()).toBeNull());
+
 const press = (name: string) =>
 	act(async () => {
 		fireEvent.click(screen.getByRole("button", { name }));
 	});
 
-beforeEach(() => localStorage.clear());
+/** The app, with the question due. */
+const due = async () => {
+	const app = await show(OPEN);
+	await busy(app.services);
+	await finish(app.services);
+	return app;
+};
+
+let focus: MockInstance<() => boolean>;
+
+beforeEach(() => {
+	localStorage.clear();
+	focus = vi.spyOn(document, "hasFocus").mockReturnValue(true);
+});
 
 describe("the question whether MaxHQ may count you", () => {
 	it("comes once a turn finished, not before", async () => {
@@ -110,30 +126,74 @@ describe("the question whether MaxHQ may count you", () => {
 		}
 	});
 
-	it("gives yes and no the same look, and shows the exact message", async () => {
-		const { services } = await show(OPEN);
-		await busy(services);
-		await finish(services);
-		const [no, yes] = ["No", "Yes"].map((name) => screen.getByRole("button", { name }));
-		expect(yes!.className).toBe(no!.className);
+	it("says all that a yes sends, and opens on the no", async () => {
+		await due();
 		const box = question()!;
+		for (const text of [
+			"MaxHQ never collects data about you.",
+			"That someone used MaxHQ today",
+			"this week, this month or ever, and once if they're still here after 30 days",
+			"The kind of device",
+			"MaxHQ's version",
+			"There's no name or ID in it, nothing about how you use MaxHQ",
+			"You can change this in Settings.",
+		]) {
+			expect(box).toHaveTextContent(text);
+		}
+		expect(within(box).getAllByRole("listitem")).toHaveLength(4);
+		expect(within(box).getByRole("link", { name: "Privacy policy" })).toBeInTheDocument();
+		// The message's own words are in Settings alone.
 		expect(box).not.toHaveTextContent(OPEN.message);
-		await press("Show the exact message");
-		expect(box).toHaveTextContent(OPEN.message);
+		expect(screen.getByRole("button", { name: "No, not now" })).toHaveFocus();
+	});
+
+	it("waits for the window to have the focus, and for other dialogs and menus", async () => {
+		focus.mockReturnValue(false);
+		await due();
+		expect(question()).toBeNull();
+		const other = document.createElement("div");
+		other.setAttribute("role", "dialog");
+		await act(async () => {
+			document.body.append(other);
+		});
+		focus.mockReturnValue(true);
+		await act(async () => {
+			window.dispatchEvent(new Event("focus"));
+		});
+		expect(question()).toBeNull();
+		await act(async () => {
+			other.remove();
+		});
+		await waitFor(() => expect(question()).toBeInTheDocument());
+	});
+
+	it("waits until you stop typing", async () => {
+		const field = document.body.appendChild(document.createElement("input"));
+		fireEvent.keyDown(field, { key: "a" });
+		await due();
+		expect(question()).toBeNull();
+		await waitFor(() => expect(question()).toBeInTheDocument(), { timeout: 3000 });
+		field.remove();
+	});
+
+	it("takes closing it for a no", async () => {
+		const { allow } = await due();
+		await act(async () => {
+			fireEvent.keyDown(question()!, { key: "Escape" });
+		});
+		expect(allow).toHaveBeenCalledExactlyOnceWith(false);
+		await gone();
 	});
 
 	it.each([
-		["Yes", true],
-		["No", false],
-		["Close, which means no", false],
+		["Yes, that's fine", true],
+		["No, not now", false],
 	])("takes %s and is gone for good", async (name, allowed) => {
-		const { services, allow, count } = await show(OPEN);
-		await busy(services);
-		await finish(services);
+		const { allow, count } = await due();
 		await press(name);
 		expect(allow).toHaveBeenCalledExactlyOnceWith(allowed);
 		expect(count).toHaveBeenCalledTimes(allowed ? 1 : 0);
-		expect(question()).toBeNull();
+		await gone();
 		const toggle = screen.getByRole("switch", { name: "Count this device" });
 		expect(toggle.getAttribute("aria-checked")).toBe(String(allowed));
 	});
@@ -142,7 +202,7 @@ describe("the question whether MaxHQ may count you", () => {
 describe("the Privacy card", () => {
 	it("shows what was sent last, word for word, and turns off", async () => {
 		const message =
-			'{"system":"mac","version":"1.1.1","week":false,"month":false,"stayed":false}';
+			'{"system":"mac","version":"1.1.1","week":false,"month":false,"first":false,"stayed":false}';
 		const { allow } = await show({ ...OPEN, allowed: true, last: { at: Date.now(), message } });
 		expect(screen.getByText(message)).toBeInTheDocument();
 		await act(async () => {
