@@ -10,6 +10,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Instant;
 
+use maxhq_core::handoff;
 use maxhq_protocol::agents::{AgentOrigin, Moved};
 use maxhq_protocol::ids::{
     AccountId, AgentId, AttentionId, BootId, ClientId, IdempotencyKey, PhoneId, SessionId,
@@ -20,7 +21,7 @@ use maxhq_protocol::model::{
     Activity, Agent, ContextUsage, LoginKind, ModelChoice, PauseReason, PermissionMode, Vendor,
 };
 use maxhq_protocol::time::Timestamp;
-use maxhq_protocol::timeline::{ItemId, TimelineItem};
+use maxhq_protocol::timeline::{AttachmentKind, ItemId, TimelineItem};
 use maxhq_protocol::PROTOCOL_VERSION;
 use serde::{Deserialize, Serialize};
 use tokio::sync::mpsc::{self, error::TrySendError};
@@ -220,6 +221,22 @@ pub struct Native {
     pub seen: ItemId,
     /// How full its context was when the agent left.
     pub context: Option<ContextUsage>,
+}
+
+impl Native {
+    /// Whether the session takes what happened since in front of `text` and
+    /// its attachments, with some room to go on in.
+    pub(super) fn has_room(&self, text: &str, attachments: &[AttachmentKind]) -> bool {
+        handoff::has_room(text, attachments, held_already(self.context))
+    }
+}
+
+/// What a session holds already, as a handoff reads it.
+pub(super) fn held_already(context: Option<ContextUsage>) -> handoff::Usage {
+    context.map_or_else(handoff::Usage::default, |context| handoff::Usage {
+        used: context.used_tokens.into(),
+        window: Some(context.window_tokens.into()).filter(|window| *window > 0),
+    })
 }
 
 /// The conversation an agent's next message carries to the vendor it
@@ -701,6 +718,9 @@ pub struct StartInfo {
 pub enum Internal {
     /// Nothing more.
     Plain,
+    /// A message that waited in an agent's queue. It's back there when it
+    /// doesn't go.
+    Queued,
     /// The continue message for this agent, which it no longer owes once
     /// sent.
     Owed(AgentId),

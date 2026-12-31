@@ -23555,6 +23555,10 @@
           "description": "The account to run under, on the list's device.",
           "$ref": "#/$defs/AccountId"
         },
+        "by_use": {
+          "description": "Whether you put it here knowing that it costs money by use, as a\ncloud service's model does. No agent goes to such a step without it.",
+          "type": "boolean"
+        },
         "effort": {
           "description": "The effort level to run at, or none for the device's default for the\naccount's vendor.",
           "type": [

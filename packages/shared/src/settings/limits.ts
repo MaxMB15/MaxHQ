@@ -33,11 +33,16 @@ export const canContinueAtLimit = (view: ViewState, agent: Agent): boolean => {
 	return device !== undefined && continuesAtLimit(view, device);
 };
 
-/** Whether an agent carries on after a limit: its own switch, or else its device's default. */
+/**
+ * Whether an agent carries on after a limit: its own switch, or else its
+ * device's default. One that follows a priority list goes on with whatever
+ * has room first, unless its own switch is off.
+ */
 export const continuesAfterLimit = (view: ViewState, agent: Agent): boolean => {
 	if (!canContinueAtLimit(view, agent)) return false;
 	const own = inboxOf(agent).continue_at_limit;
 	if (own !== undefined && own !== null) return own;
+	if (agent.route != null && agent.route.stays !== true) return true;
 	const device = deviceOf(view, agent);
 	const settings = device === undefined ? undefined : view.tables.device_settings.get(device);
 	return agent.vendor === "claude"

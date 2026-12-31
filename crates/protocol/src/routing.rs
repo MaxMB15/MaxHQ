@@ -54,6 +54,11 @@ pub struct RouteStep {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     #[specta(optional)]
     pub spare: bool,
+    /// Whether you put it here knowing that it costs money by use, as a
+    /// cloud service's model does. No agent goes to such a step without it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[specta(optional)]
+    pub by_use: bool,
 }
 
 /// A device's priority list, and the rules every list on it goes by.
@@ -174,7 +179,8 @@ pub struct RouteNext {
     pub why: RouteWhy,
 }
 
-/// Why an agent isn't on the higher step it would rather be on.
+/// Why an agent isn't on the step it would rather be on: a higher one, or
+/// the next when its own is used up.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct RouteHeld {
     /// That step, counted from 0.
@@ -183,7 +189,7 @@ pub struct RouteHeld {
     pub by: RouteHold,
 }
 
-/// What keeps an agent from going back to a higher step.
+/// What keeps an agent from going to the step it would rather be on.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
 #[serde(tag = "hold", rename_all = "snake_case")]
 pub enum RouteHold {
@@ -282,6 +288,10 @@ pub struct RouteEnd {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     #[specta(optional)]
     pub local: bool,
+    /// Whether it costs money by use, as a cloud service's model does.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[specta(optional)]
+    pub by_use: bool,
     /// The model, as the account's list called it, if it had one set.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
@@ -314,6 +324,7 @@ mod tests {
             model: model.map(str::to_owned),
             effort: None,
             spare: false,
+            by_use: false,
         }
     }
 

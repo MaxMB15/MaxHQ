@@ -41,6 +41,8 @@ fn idle(activity: &Activity) -> bool {
 impl Manager {
     /// Whether a held lead carries on once a limit that cut its turn off
     /// resets: its own switch, or else its device's default for its vendor.
+    /// One that follows a priority list goes on with whichever account has
+    /// room first, so it does here too unless its own switch is off.
     pub(super) fn continues_at_limit(&self, lead: AgentId) -> bool {
         let Some(held) = self.held.get(&lead) else {
             return false;
@@ -49,10 +51,9 @@ impl Manager {
         if !matches!(vendor, Vendor::Claude | Vendor::Codex) {
             return false;
         }
-        self.hub
-            .inbox(lead)
-            .continue_at_limit
-            .unwrap_or_else(|| self.device_settings().continues_at_limit(vendor))
+        self.hub.inbox(lead).continue_at_limit.unwrap_or_else(|| {
+            self.device_settings().continues_at_limit(vendor) || self.follows_list(lead)
+        })
     }
 
     /// Notes a held agent's turn stopping at a usage limit, and sends it a
@@ -244,7 +245,12 @@ impl Manager {
         if held.paused.is_some() || held.fault.is_some() {
             return;
         }
-        if !self.continues_at_limit(lead) || self.has_queued(lead) {
+        if !self.continues_at_limit(lead) {
+            return;
+        }
+        if self.has_queued(lead) {
+            // Its CLI sends what it has, and MaxHQ what it has.
+            self.resend_queue(lead);
             return;
         }
         self.send_own(

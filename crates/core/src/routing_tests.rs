@@ -220,11 +220,30 @@ fn a_limit_moves_an_agent_whatever_else_holds() {
     };
     let steps = [used(100.0, 0.0), used(0.0, 0.0)];
     let standing = Standing {
-        busy: true,
         since: Some(NOW),
         ..on(0)
     };
     assert_eq!(decided(&rules, &steps, &standing), "to 1, used up");
+}
+
+#[test]
+fn what_an_agent_runs_goes_before_any_move_but_the_one_you_ask_for() {
+    let rules = RoutingSettings::default();
+    let busy = Standing {
+        busy: true,
+        ..on(0)
+    };
+    let asked = Standing {
+        asked: true,
+        ..busy.clone()
+    };
+    for (name, step) in [("read", used(99.0, 0.0)), ("cut", cut(HOUR))] {
+        let steps = [step, used(0.0, 0.0)];
+        assert_eq!(decided(&rules, &steps, &busy), "stay, 1 busy", "{name}");
+        assert_eq!(decided(&rules, &steps, &asked), "to 1, asked", "{name}");
+    }
+    let steps = [used(100.0, 0.0), used(100.0, 0.0)];
+    assert_eq!(decided(&rules, &steps, &busy), "wait 2 h");
 }
 
 #[test]
@@ -517,6 +536,13 @@ fn a_new_agent_starts_on_the_first_step_with_room() {
             (0, true, false),
         ),
         (
+            "the first can't and the rest is full",
+            vec![blocked(), full.clone()],
+            0,
+            (1, true, false),
+        ),
+        ("none can", vec![blocked(), blocked()], 0, (0, false, false)),
+        (
             "all full",
             vec![full.clone(), full.clone()],
             0,
@@ -619,6 +645,7 @@ fn an_agent_is_on_the_step_with_its_account_and_model() {
         model: model.map(str::to_owned),
         effort: None,
         spare: false,
+        by_use: false,
     };
     let steps = [
         step(AccountId::derive("b"), None),

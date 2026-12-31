@@ -14,8 +14,8 @@ use maxhq_core::moving;
 use maxhq_protocol::agents::{MoveCheck, MoveRoom};
 use maxhq_protocol::ids::{DeviceId, ProjectId, WorkspaceId};
 use maxhq_protocol::message::{ActionOutcome, HostLoad};
-use maxhq_protocol::model::{Account, LoginKind, Vendor};
-use maxhq_protocol::state::{Entity, EntityKey, ToolPlace};
+use maxhq_protocol::model::{Account, LoginKind, Tool, Vendor};
+use maxhq_protocol::state::{Entity, EntityKey, ToolInfo, ToolPlace};
 use maxhq_protocol::work::WorkLanding;
 
 use super::move_agent::Done;
@@ -84,6 +84,22 @@ impl Manager {
             cli: (account.vendor != Vendor::Acp).then_some(true),
             signed_in: still_signed_in(account)?,
         })
+    }
+
+    /// Whether the container `guest` is known to have no CLI of the
+    /// vendor's: a look at it found others. One that's down lists nothing.
+    pub(super) fn guest_lacks(&self, vendor: Vendor, guest: WorkspaceId) -> bool {
+        let Some(Entity::DeviceTools(found)) = self.hub.get(&EntityKey::DeviceTools(self.device))
+        else {
+            return false;
+        };
+        let place = ToolPlace::Workspace { workspace: guest };
+        let there: Vec<Tool> = (found.tools.iter())
+            .filter(|info| info.place == place && info.version.is_some())
+            .filter_map(ToolInfo::tool)
+            .collect();
+        let wanted = super::clis::tool_of(vendor);
+        !there.is_empty() && wanted.is_some_and(|tool| !there.contains(&tool))
     }
 
     /// Whether the vendor's CLI is in the container `guest` or on this

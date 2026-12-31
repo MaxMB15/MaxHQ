@@ -58,6 +58,16 @@ export const ProjectSettingsScreen = ({ navigation, route }: ScreenProps<"Projec
 						/>
 					</Card>
 				) : null}
+				{/* Above the device's card, which the first thing kept there brings in. */}
+				{[...new Set([...worktreeDevices(view, id), ...devices])].map((device) => (
+					<ProjectPriorityList
+						key={device}
+						project={id}
+						device={device}
+						view={view}
+						now={now}
+					/>
+				))}
 				{!project ? (
 					<Muted>{t("That project is gone.")}</Muted>
 				) : devices.length === 0 ? (
@@ -76,15 +86,6 @@ export const ProjectSettingsScreen = ({ navigation, route }: ScreenProps<"Projec
 						/>
 					))
 				)}
-				{[...new Set([...devices, ...worktreeDevices(view, id)])].map((device) => (
-					<ProjectPriorityList
-						key={device}
-						project={id}
-						device={device}
-						view={view}
-						now={now}
-					/>
-				))}
 				{worktreeDevices(view, id).map((device) => (
 					<ProjectWorktrees
 						key={device}

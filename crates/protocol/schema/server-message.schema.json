@@ -26210,6 +26210,10 @@
           "description": "The account.",
           "$ref": "#/$defs/AccountId"
         },
+        "by_use": {
+          "description": "Whether it costs money by use, as a cloud service's model does.",
+          "type": "boolean"
+        },
         "local": {
           "description": "Whether it's a local model, shown as Local and never as Claude.",
           "type": "boolean"
@@ -26232,7 +26236,7 @@
       ]
     },
     "RouteHeld": {
-      "description": "Why an agent isn't on the higher step it would rather be on.",
+      "description": "Why an agent isn't on the step it would rather be on: a higher one, or\nthe next when its own is used up.",
       "type": "object",
       "properties": {
         "by": {
@@ -26253,7 +26257,7 @@
       ]
     },
     "RouteHold": {
-      "description": "What keeps an agent from going back to a higher step.",
+      "description": "What keeps an agent from going to the step it would rather be on.",
       "oneOf": [
         {
           "description": "The step's limit is used up, or at the share you keep of it.",
@@ -26503,6 +26507,10 @@
         "account": {
           "description": "The account to run under, on the list's device.",
           "$ref": "#/$defs/AccountId"
+        },
+        "by_use": {
+          "description": "Whether you put it here knowing that it costs money by use, as a\ncloud service's model does. No agent goes to such a step without it.",
+          "type": "boolean"
         },
         "effort": {
           "description": "The effort level to run at, or none for the device's default for the\naccount's vendor.",

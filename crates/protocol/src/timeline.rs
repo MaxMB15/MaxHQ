@@ -1504,12 +1504,14 @@ mod tests {
                         account: AccountId::derive("claude"),
                         vendor: Vendor::Claude,
                         local: false,
+                        by_use: false,
                         model: Some("Opus".into()),
                     },
                     to: crate::routing::RouteEnd {
                         account: AccountId::derive("codex"),
                         vendor: Vendor::Codex,
                         local: false,
+                        by_use: false,
                         model: None,
                     },
                     reason: crate::routing::RouteWhy::UsedUp {

@@ -615,9 +615,10 @@ impl Manager {
                 account,
                 ..
             } if self.takes_as_switch(agent, Some(&model)) => {
-                self.picked(agent);
                 let model = Some(model);
-                Some(self.queue_switch(agent, SwitchChange::Model { model, account }))
+                let change = SwitchChange::Model { model, account };
+                let outcome = self.queue_switch(agent, change);
+                Some(self.picked_if(agent, true, outcome))
             }
             ClientMessage::SetEffort { agent, effort, .. } if self.takes_as_switch(agent, None) => {
                 let effort = effort.or_else(|| {
@@ -637,10 +638,8 @@ impl Manager {
                     SwitchAsk::Cancel => moving,
                     _ => false,
                 };
-                if picks {
-                    self.picked(agent);
-                }
-                Some(self.switch_agent(agent, ask))
+                let outcome = self.switch_agent(agent, ask);
+                Some(self.picked_if(agent, picks, outcome))
             }
             ClientMessage::SetModel {
                 agent,
@@ -648,12 +647,13 @@ impl Manager {
                 account: Some(account),
                 ..
             } if self.moves(agent, account) => {
-                self.picked(agent);
-                Some(self.switch_vendor(agent, account, model))
+                let outcome = self.switch_vendor(agent, account, model);
+                Some(self.picked_if(agent, true, outcome))
             }
             ClientMessage::SetModel { agent, model, .. } => {
-                self.picked(agent);
-                self.route(key, agent, Ask::Model(model))
+                // One its CLI has to take first counts once it did.
+                let outcome = self.route(key, agent, Ask::Model(model));
+                outcome.map(|outcome| self.picked_if(agent, true, outcome))
             }
             ClientMessage::SetEffort { agent, effort, .. } => {
                 self.route(key, agent, Ask::Effort(effort))
@@ -916,13 +916,16 @@ impl Manager {
         // Only your request to the dispatcher starts an agent in its
         // folder, and that agent is the dispatcher.
         let dispatcher = self.dispatcher.starting == Some(key);
+        // A grant is checked for what was asked. The list keeps to it.
+        let asked = spec.origin.is_some().then(|| spec.clone());
         let place = match (&spec.place, &folder) {
             (AgentPlace::Workspace { workspace }, _) => Some(*workspace),
             (AgentPlace::Folder { .. }, folder) => folder.as_ref().map(|(_, at)| *at),
         };
         // One that moves here from another device goes where you said.
-        let (spec, route) = match place.filter(|_| !self.moves.arrives(key)) {
-            Some(workspace) => self.route_start(spec, workspace, dispatcher),
+        let follows = !dispatcher && !self.moves.arrives(key);
+        let (spec, route) = match place.filter(|_| follows) {
+            Some(workspace) => self.route_start(spec, workspace),
             None => (spec, Route::default()),
         };
         let (mut info, found) = match self.prepare(&spec, folder) {
@@ -942,7 +945,8 @@ impl Manager {
         let once = self.agent_tools.start_once.remove(&key);
         if let Some(origin) = &spec.origin
             && !once
-            && let Err(reason) = self.still_allowed(origin, &spec, info.workspace)
+            && let Err(reason) =
+                self.still_allowed(origin, asked.as_ref().unwrap_or(&spec), info.workspace)
         {
             return Some(refused(reason));
         }

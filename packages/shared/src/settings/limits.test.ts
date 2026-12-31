@@ -88,6 +88,24 @@ describe("continuing after a usage limit", () => {
 		expect(continuesAfterLimit(view, get("cursor"))).toBe(false);
 	});
 
+	it("is on for an agent that follows a priority list, unless its own switch is off", () => {
+		const route = { source: "device", steps: [{ account: "a" }], step: 0 } as const;
+		const listed = viewOf(
+			[
+				held({ id: "follows", route: { ...route, steps: [...route.steps] } }),
+				held({ id: "stays", route: { ...route, steps: [...route.steps], stays: true } }),
+				held({
+					id: "off",
+					route: { ...route, steps: [...route.steps] },
+					inbox: own(false),
+				}),
+			],
+			[settings("dev-mac", false, false)]
+		);
+		const on = (id: string) => continuesAfterLimit(listed, listed.tables.agent.get(id)!);
+		expect([on("follows"), on("stays"), on("off")]).toEqual([true, false, false]);
+	});
+
 	it("lets the agent's own switch beat the default", () => {
 		const switched = viewOf(
 			[

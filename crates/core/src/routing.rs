@@ -7,10 +7,11 @@
 //! nothing: `maxd` asks when something happened, such as a message for the
 //! agent or a limit that cut its turn off, and carries the answer out.
 //!
-//! Four rules shape it. An agent leaves a step it can't go on with at once.
-//! Any other move has to be worth it: nothing may be running, the agent
-//! stayed a while, it didn't move often today, and the step it goes to has
-//! room to spare. A conversation isn't moved to a step it never ran on just
+//! Five rules shape it. An agent leaves a step it can't go on with, but
+//! never what it has running: that would end with the move, so the move
+//! waits for it. Any other move has to be worth it: the agent stayed a
+//! while, it didn't move often today, and the step it goes to has room to
+//! spare. A conversation isn't moved to a step it never ran on just
 //! to use that up, since the handoff costs the work something: new agents
 //! go there. And usage nobody knows is never a reason to move.
 
@@ -80,7 +81,7 @@ pub struct Standing<'a> {
     pub step: Option<usize>,
     /// Whether you want it to stay.
     pub stays: bool,
-    /// Whether it does something a move would end or cut in on.
+    /// Whether it does something a move would end.
     pub busy: bool,
     /// When it last moved.
     pub since: Option<Timestamp>,
@@ -93,8 +94,8 @@ pub struct Standing<'a> {
 /// What an agent does.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Decision {
-    /// It stays, with the higher step it would rather be on and what keeps
-    /// it from there.
+    /// It stays, with the step it would rather be on and what keeps it from
+    /// there.
     Stay(Option<(usize, RouteHold)>),
     /// It moves.
     Move {
@@ -141,6 +142,13 @@ struct Spent {
     until: Option<Timestamp>,
 }
 
+impl Spent {
+    /// Whether the agent can't run there, whatever the usage.
+    fn is_blocked(&self) -> bool {
+        matches!(self.why, RouteWhy::Blocked { .. })
+    }
+}
+
 impl State {
     fn is_open(&self) -> bool {
         matches!(self, Self::Open)
@@ -148,6 +156,11 @@ impl State {
 
     fn is_closed(&self) -> bool {
         matches!(self, Self::Closed(_))
+    }
+
+    /// Whether it's only used up, so it takes an agent again later.
+    fn resets(&self) -> bool {
+        matches!(self, Self::Closed(spent) if !spent.is_blocked())
     }
 }
 
@@ -181,6 +194,8 @@ pub fn decide(
     }
     match &states[at] {
         State::Closed(spent) => match first_that_goes(&states) {
+            // What runs would end with the move.
+            Some(to) if standing.busy => Decision::Stay(Some((to, RouteHold::Busy))),
             Some(to) => leave(to, spent),
             None => wait(&states),
         },
@@ -210,6 +225,10 @@ pub fn start(now: Timestamp, rules: &RoutingSettings, steps: &[Step], pick: usiz
         stays,
     };
     let to = match states.get(pick) {
+        // Waiting for a reset beats a step that can't run at all.
+        Some(State::Closed(spent)) if spent.is_blocked() => {
+            first_that_goes(&states).or_else(|| states.iter().position(State::resets))
+        }
         Some(State::Closed(_)) => first_that_goes(&states),
         Some(State::Saved(_)) => states.iter().position(State::is_open),
         Some(State::Open) => return stay(states[..pick].iter().any(State::is_open)),

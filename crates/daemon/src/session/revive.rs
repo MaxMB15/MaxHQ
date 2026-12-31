@@ -1039,6 +1039,12 @@ impl Manager {
         };
         held.session = None;
         held.down_since = Some(now);
+        if held.route.is_unproven() {
+            self.take_back(lead);
+        }
+        let Some(held) = self.held.get_mut(&lead) else {
+            return;
+        };
         let parked = stopping || held.paused.is_some();
         if parked {
             held.paused.get_or_insert(PauseReason::ByYou);
@@ -1128,6 +1134,13 @@ impl Manager {
                 self.publish(lead);
                 continue;
             }
+            // One that just moved here takes what it was sent back, and
+            // comes back for it.
+            let moved = (self.held.get(&lead)).is_some_and(|held| held.route.is_unproven());
+            if moved {
+                self.take_back(lead);
+            }
+            let waits = moved && self.has_queued(lead);
             let Some(held) = self.held.get_mut(&lead) else {
                 continue;
             };
@@ -1139,7 +1152,8 @@ impl Manager {
             if !parked && cut.busy {
                 held.owed = Some(continue_message(&cut.items));
             }
-            if parked || held.owed.is_none() || stranded.is_some() {
+            let comes_back = held.owed.is_some() || waits;
+            if parked || !comes_back || stranded.is_some() {
                 held.resuming = false;
             } else {
                 match held.resumes.after_crash() {
@@ -1225,12 +1239,14 @@ impl Manager {
                 held.fault = Some(reason.clone());
                 held.resuming = false;
                 self.save(lead);
-                self.route_fault(lead);
                 self.publish(lead);
             }
         }
         for (_, action) in waiting {
             self.result(action.key(), refused(reason.clone()), Written::default());
+        }
+        for lead in self.codex_leads(server_key) {
+            self.route_fault(lead);
         }
     }
 
@@ -1529,12 +1545,26 @@ impl Manager {
         self.publish(lead);
     }
 
-    /// Too many resumes made no progress, so the agent waits for you.
+    /// Too many resumes made no progress, so the agent waits for you. One
+    /// that got nothing done since a move along its priority list goes on
+    /// with another step first.
     pub(super) fn pause_no_progress(&mut self, lead: AgentId) {
         let id = AttentionId::generate();
         let Some(held) = self.held.get_mut(&lead) else {
             return;
         };
+        if held.route.is_unproven() {
+            held.resuming = false;
+            held.fault = Some(format!("{} kept stopping there", held.vendor().name()));
+            if self.route_fault(lead) {
+                self.publish(lead);
+                return;
+            }
+        }
+        let Some(held) = self.held.get_mut(&lead) else {
+            return;
+        };
+        held.fault = None;
         held.paused = Some(PauseReason::ResumesMadeNoProgress);
         held.resuming = false;
         let old = held.notice.replace(id);
@@ -1677,6 +1707,8 @@ impl Manager {
                 warn!(agent = %lead, "dropped a queued message naming files outside the container");
                 continue;
             }
+            let key = internal_key();
+            self.switches.sending(key, lead, item.clone());
             let ItemBody::UserMessage {
                 text,
                 refs,
@@ -1697,8 +1729,7 @@ impl Manager {
                     }
                 })
                 .collect();
-            let key = internal_key();
-            self.internal.insert(key, Internal::Plain);
+            self.internal.insert(key, Internal::Queued);
             self.work.push_back((
                 Target::Agent(lead),
                 Action::Send {

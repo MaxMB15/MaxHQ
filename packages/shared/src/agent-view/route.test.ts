@@ -57,6 +57,12 @@ describe("where an agent stands on its list", () => {
 		expect(blocked?.note).toBe("It can't run on Claude Max: Claude is signed out.");
 		expect(ids(blocked)).toEqual(["stay"]);
 		expect(ids(held({ hold: "busy" }))).toEqual(["go", "stay"]);
+		// Going now ends a dev server it left running, so it says so.
+		const detail = (agent: Agent) =>
+			routeLook(VIEW, agent, NOW)?.actions.find((action) => action.id === "go")?.detail;
+		const busy = on({ held: { step: 0, by: { hold: "busy" } } });
+		expect(detail({ ...busy, activity: { state: "idle" } })).toContain("dev server");
+		expect(detail({ ...busy, activity: { state: "busy" } })).toContain("once its turn ends");
 		const stays = held({ hold: "new_only" });
 		expect(stays?.note).toBe(
 			"New agents go to Claude Max. This one's conversation stays unless you ask."

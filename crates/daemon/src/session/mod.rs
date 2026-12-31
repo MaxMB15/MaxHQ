@@ -1308,7 +1308,6 @@ impl Manager {
                 }
             }
         });
-        tokio::spawn(routing::watch(self.hub.clone(), self.tx.clone()));
         if let Some(mut notes) = self.terminal_notes.take() {
             let tx = self.tx.clone();
             tokio::spawn(async move {
@@ -1357,6 +1356,7 @@ impl Manager {
             self.release_idle().await;
             self.restart_for_skills();
             let queued = self.work.len();
+            self.routes_held_up();
             self.switches_due().await;
             self.restart_for_trust();
             self.own_moves_due();
@@ -1736,7 +1736,7 @@ impl Manager {
     }
 
     /// The agent's record with the messages queued on it, which are only
-    /// MaxHQ's until they're sent.
+    /// MaxHQ's until they're sent, and those on their way to its CLI.
     fn with_queued(&mut self, agent: AgentId) -> Option<&Held> {
         let queued: Vec<TimelineItem> = self
             .timelines
@@ -1749,9 +1749,11 @@ impl Manager {
                     .collect()
             })
             .unwrap_or_default();
+        let mut going = self.switches.on_their_way(agent);
         let unread = self.waiting_in_subs(agent);
         let held = self.held.get_mut(&agent)?;
-        held.queued = queued;
+        going.extend(queued);
+        held.queued = going;
         held.queued.extend(unread);
         Some(held)
     }

@@ -10,22 +10,30 @@
 //! refill, your asking. The one timer is for an agent that was cut off with
 //! every step used up, and goes off when the first has room again. An idle
 //! agent moves with its next message, so going back costs nothing until
-//! then.
+//! then. With lists off none of this runs.
+//!
+//! Moving is a convenience, so where it could cost work the agent stays.
+//! What it left running goes on before a limit moves it, a mode the other
+//! CLI lacks keeps it here, and it only goes back into a session with room
+//! for what happened since. A message on its way that doesn't make it is
+//! back in the queue.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
 
 use maxhq_core::handoff;
 use maxhq_core::routing::{self, Cut, Decision, Limits, Standing, Step};
-use maxhq_protocol::agents::Permission;
+use maxhq_protocol::agents::{Actor, AgentOrigin, Permission};
+use maxhq_protocol::clis::CliKeeper;
 use maxhq_protocol::ids::{AccountId, AgentId, WorkspaceId};
 use maxhq_protocol::message::{ActionOutcome, AgentSpec};
-use maxhq_protocol::model::{Account, Activity, LoginKind, UsageWindow, Vendor};
+use maxhq_protocol::model::{Account, Activity, LoginKind, PermissionMode, UsageWindow, Vendor};
 use maxhq_protocol::routing::{
-    AgentRoute, RouteEnd, RouteHeld, RouteLimit, RouteMove, RouteNext, RouteSource, RouteStep,
-    RouteWhy,
+    AgentRoute, RouteEnd, RouteHeld, RouteHold, RouteLimit, RouteMove, RouteNext, RouteSource,
+    RouteStep, RouteWhy,
 };
 use maxhq_protocol::state::{Change, Entity, EntityKey};
+use maxhq_protocol::tasks::Maker;
 use maxhq_protocol::time::Timestamp;
 use maxhq_protocol::timeline::{ItemBody, ItemId, ItemStatus, TimelineEvent, TimelineItem};
 use serde::{Deserialize, Serialize};
@@ -35,7 +43,7 @@ use tokio::sync::mpsc;
 use tracing::info;
 use uuid::Uuid;
 
-use super::held::{is_busy, Held};
+use super::held::{is_busy, Handoff, Held, Native};
 use super::recovery::routed_message;
 use super::{refused, Input, Manager};
 use crate::drive::Action;
@@ -54,9 +62,16 @@ const CUT_FOR: u64 = 60 * 60 * 1000;
 const LIFTED_BELOW: f64 = 90.0;
 const LIFTED_AFTER: u64 = 2 * 60 * 1000;
 
+/// How long after `maxd` starts an agent that was cut off waits for a
+/// reading of the accounts it could go to.
+const READ_WITHIN: u64 = 2 * 60 * 1000;
+
 const DAY: u64 = 24 * 60 * 60 * 1000;
 
 /// What an agent that can't move hears you say.
+/// Why no agent goes to a step that costs money you didn't agree to.
+const BY_USE: &str = "It costs money by use. Remove the step and add it again to allow that.";
+
 const NO_LIST: &str = "This agent has no priority list to follow.";
 const ALL_USED_UP: &str = "Every step of the priority list is used up. The agent goes on with the \
                            first one that has room again.";
@@ -76,14 +91,41 @@ pub struct Route {
     cut: Option<AccountCut>,
     /// The line about its last move, until its timeline has it.
     line: Option<Line>,
-    /// Set from a move to another account until a turn starts there, so an
-    /// agent whose CLI doesn't come up there goes on elsewhere.
+    /// Set from a move to another account until the agent gets something
+    /// done there, so one whose CLI doesn't come up, or keeps ending, goes
+    /// on elsewhere.
     unproven: bool,
+    /// The conversation the first message there took along, until then. A
+    /// message that comes back takes it again.
+    handed: Option<Handoff>,
 }
 
 impl Route {
     pub(super) fn is_default(&self) -> bool {
         *self == Self::default()
+    }
+
+    /// Whether the agent moved to another account and got nothing done
+    /// there yet.
+    pub(super) fn is_unproven(&self) -> bool {
+        self.unproven
+    }
+
+    /// The agent got something done where it runs now.
+    pub(super) fn proven(&mut self) {
+        self.unproven = false;
+        self.handed = None;
+    }
+
+    /// Keeps the conversation a message takes along, for when it comes
+    /// back.
+    pub(super) fn handing(&mut self, handed: Option<Handoff>) {
+        self.handed = handed.filter(|_| self.unproven);
+    }
+
+    /// The conversation a message that came back took along.
+    pub(super) fn take_handed(&mut self) -> Option<Handoff> {
+        self.handed.take()
     }
 
     /// What a fork of the agent takes along: whether it stays.
@@ -114,6 +156,16 @@ pub struct Routed {
     pub(super) line: Line,
     /// Whether the agent could have stayed.
     by_choice: bool,
+    /// What tells an agent whose turn was cut off to go on there. It's only
+    /// for where the move goes, so it goes with a move that isn't made.
+    pub(super) go_on: Option<String>,
+}
+
+impl Routed {
+    /// Whether you asked for the move.
+    pub(super) fn is_asked(&self) -> bool {
+        self.line.moved.reason == RouteWhy::Asked
+    }
 }
 
 /// A limit that cut a turn off, for every agent on its account.
@@ -143,6 +195,23 @@ pub(super) struct Routes {
     /// The agents that were cut off with every step used up, and when the
     /// first step has room again.
     waits: HashMap<AgentId, Timestamp>,
+    /// The agents that were cut off and can't move yet, since something
+    /// they started still runs or a switch of theirs is under way.
+    held_up: HashSet<AgentId>,
+    /// Until when an account nobody read the usage of since `maxd` started
+    /// takes no agent that was cut off, as it may be used up too.
+    read_by: Option<Timestamp>,
+    /// What tells the manager when something lists go by changed.
+    watch: Option<Watch>,
+}
+
+/// A task that ends with it.
+struct Watch(tokio::task::JoinHandle<()>);
+
+impl Drop for Watch {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
 }
 
 impl Routes {
@@ -150,6 +219,7 @@ impl Routes {
     pub(super) fn forget(&mut self, lead: AgentId) {
         self.shown.remove(&lead);
         self.waits.remove(&lead);
+        self.held_up.remove(&lead);
         self.skipped.retain(|(agent, _), _| *agent != lead);
     }
 
@@ -164,7 +234,10 @@ struct Runner {
     /// The agent, or none for one that starts.
     lead: Option<AgentId>,
     guest: Option<WorkspaceId>,
-    dispatcher: bool,
+    /// Who had it started, if an agent, a key or a task did.
+    origin: Option<AgentOrigin>,
+    /// The permission mode it runs in.
+    mode: PermissionMode,
     /// Whether you gave this very agent its list, so it may go anywhere on
     /// it.
     asked: bool,
@@ -196,7 +269,7 @@ fn part(entity: &Entity) -> Option<Part> {
 }
 
 /// Tells the manager when something lists go by changed.
-pub(super) async fn watch(hub: Hub, tx: mpsc::UnboundedSender<Input>) {
+async fn watch(hub: Hub, tx: mpsc::UnboundedSender<Input>) {
     let mut deltas = hub.subscribe(None).deltas;
     let mut last: HashMap<EntityKey, Part> = HashMap::new();
     loop {
@@ -228,10 +301,10 @@ impl Manager {
     /// Takes up the limits that cut the held agents off before a restart,
     /// and the waits for one to lift.
     pub(super) fn restore_routes(&mut self) {
-        self.routes.on = self.device_settings().routing.on;
-        if !self.routes.on {
+        if !self.device_settings().routing.on {
             return;
         }
+        self.routes_on();
         let now = self.clock.wall();
         let cuts: Vec<AccountCut> = self
             .held
@@ -242,16 +315,28 @@ impl Manager {
         for cut in cuts {
             self.keep_cut(cut);
         }
-        let waits: Vec<AgentId> = self
-            .held
-            .iter()
-            .filter(|(_, held)| held.cut_at_limit)
-            .map(|(lead, _)| *lead)
-            .collect();
-        for lead in waits {
+        // The agents that were cut off are looked at once the accounts they
+        // could go to have been read.
+        self.routes.read_by = Some(Timestamp(now.0 + READ_WITHIN));
+        for lead in self.cut_leads() {
             self.routes.waits.insert(lead, now);
         }
         self.show_routes();
+    }
+
+    /// Has this device's agents go by lists.
+    fn routes_on(&mut self) {
+        self.routes.on = true;
+        let task = tokio::spawn(watch(self.hub.clone(), self.tx.clone()));
+        self.routes.watch = Some(Watch(task));
+    }
+
+    /// The agents a usage limit cut off that didn't go on since.
+    fn cut_leads(&self) -> Vec<AgentId> {
+        (self.held.iter())
+            .filter(|(_, held)| is_cut(held))
+            .map(|(lead, _)| *lead)
+            .collect()
     }
 
     /// An account by its ID.
@@ -265,7 +350,9 @@ impl Manager {
     /// The list an agent goes by, and whose it is: its own, its project's
     /// or its device's. An empty one means none.
     fn list_of(&self, lead: AgentId) -> Option<(RouteSource, Vec<RouteStep>)> {
-        if !self.routes.on {
+        // You pick the dispatcher's account in its bar, and it goes by that.
+        // Its folder tells it from the start, before it's the dispatcher.
+        if !self.routes.on || self.in_home(lead) {
             return None;
         }
         let own = self.hub.inbox(lead).routing;
@@ -305,16 +392,60 @@ impl Manager {
                         known: false,
                     };
                 };
+                let unpaid = !step.by_use && self.costs_by_use(&account);
                 Step {
                     limits: routing::limits_of(&account, step.model.as_deref()),
                     cut: self.cut_on(&account, step.model.as_deref()),
-                    blocked: self.kept_off(who, &account),
+                    blocked: match unpaid {
+                        true => Some(BY_USE.to_owned()),
+                        false => self.kept_off(who, &account),
+                    },
                     tokens: held.map_or(0, |held| move_tokens(held, step)),
                     spare: step.spare,
-                    known: who.asked || held.is_some_and(|held| has_run(held, step)),
+                    known: who.asked || held.is_some_and(|held| self.may_return(held, step)),
                 }
             })
             .collect()
+    }
+
+    /// Whether an account costs money by use, as a cloud service does.
+    pub(super) fn costs_by_use(&self, account: &Account) -> bool {
+        let server = account.model_server.map(EntityKey::ModelServer);
+        matches!(
+            server.and_then(|key| self.hub.get(&key)),
+            Some(Entity::ModelServer(server)) if server.cloud
+        )
+    }
+
+    /// Whether an agent goes back to `step` by itself: it runs on that
+    /// account, left a session there with room for what happened since, or
+    /// would start clean there, as with a task that starts fresh each run.
+    fn may_return(&self, held: &Held, step: &RouteStep) -> bool {
+        if held.account == step.account {
+            return true;
+        }
+        match held.natives.iter().find(|one| one.account == step.account) {
+            Some(native) => native.has_room("", &[]),
+            None if self.loading.unread(held.agent.id) => false,
+            None => (self.timelines.get(&held.agent.id))
+                .is_some_and(|timeline| handoff::starts_clean(timeline.items())),
+        }
+    }
+
+    /// Whether the grant an agent was started under keeps it off
+    /// `account`: that of the agent or key that had it started, and one
+    /// that was taken back allows nothing. A task of yours names one
+    /// account only to say what it runs on, so your list goes before it.
+    fn grant_bars(&self, origin: Option<AgentOrigin>, account: &Account) -> bool {
+        let of_mine = |origin: &AgentOrigin| match origin.by {
+            Actor::Task { task } => self.task_maker(task) == Some(Maker::User),
+            _ => false,
+        };
+        let Some(origin) = origin.filter(|origin| !of_mine(origin)) else {
+            return false;
+        };
+        let grant = self.agent_tools.permissions.get(&origin.permission);
+        !grant.is_some_and(|grant| lets(grant, account))
     }
 
     /// Why an agent can't run under `account`, if it can't.
@@ -330,15 +461,18 @@ impl Manager {
         if held.is_some_and(|held| held.account == account.id) {
             return None;
         }
-        if who.dispatcher && !matches!(account.vendor, Vendor::Claude | Vendor::Codex) {
-            return Some(super::dispatcher::NO_DISPATCHER_ACCOUNT.to_owned());
-        }
-        // An agent another one started keeps to the accounts it was let.
-        let grant = held
-            .and_then(|held| held.origin)
-            .and_then(|origin| self.agent_tools.permissions.get(&origin.permission));
-        if grant.is_some_and(|grant| !lets(grant, account)) {
+        if self.grant_bars(who.origin, account) {
             return Some("The agent that started it may not use this account.".to_owned());
+        }
+        // A plan never turns into work on the way.
+        if !maxhq_core::agents::offers(account.vendor, who.mode) {
+            return Some(format!("{} has no plan mode.", account.vendor.name()));
+        }
+        if (who.guest).is_some_and(|guest| self.guest_lacks(account.vendor, guest)) {
+            return Some(format!(
+                "{}'s CLI isn't installed in this container.",
+                account.vendor.name()
+            ));
         }
         if let Err(reason) = self.tools_here(account, who.guest) {
             return Some(reason);
@@ -391,7 +525,8 @@ impl Manager {
         let who = Runner {
             lead: Some(lead),
             guest: held.guest,
-            dispatcher: self.is_dispatcher(lead),
+            origin: held.origin,
+            mode: held.mode,
             asked: source == RouteSource::Agent,
         };
         let step = self
@@ -405,7 +540,7 @@ impl Manager {
             &Standing {
                 step,
                 stays: held.route.stays,
-                busy: self.is_occupied(lead),
+                busy: self.works(lead),
                 since: held.route.since,
                 moves: &held.route.moves,
                 asked,
@@ -414,14 +549,19 @@ impl Manager {
         Some((source, steps, Look { step, decision }))
     }
 
-    /// Whether an agent does something a move would end or cut in on: a
-    /// turn, a prompt, a message that waits, or work its CLI holds.
-    fn is_occupied(&self, lead: AgentId) -> bool {
+    /// Whether an agent has something running that a move would end: a
+    /// turn, a prompt, a sub-agent, a command it left in the background, or
+    /// a wakeup it set. What waits in its queue goes along.
+    pub(super) fn works(&self, lead: AgentId) -> bool {
+        let ends = |by| {
+            use CliKeeper::{Command, Prompt, Schedule, SubAgent, Turn};
+            matches!(by, Turn | Prompt | SubAgent | Command | Schedule)
+        };
         self.mid_turn(lead)
-            || self.has_queued(lead)
             || (self.held.get(&lead))
                 .and_then(|held| self.session_of(held))
-                .is_some_and(|session| self.holds_work(lead, session))
+                .and_then(|session| self.work_held(lead, session))
+                .is_some_and(|keeper| ends(keeper.by))
     }
 
     /// Whether an agent's list may move it now at all.
@@ -431,6 +571,7 @@ impl Manager {
         }) && !self.has_left(lead)
             && !self.is_stopping(lead)
             && !self.mid_turn(lead)
+            && !self.loading.waits(lead)
     }
 
     /// Moves an agent along its list before `action`, when that's a message
@@ -457,15 +598,23 @@ impl Manager {
         };
         // A message so long that the conversation wouldn't fit beside it
         // goes to the agent as it is, unless it can't go on there anyway.
+        // A session it left there takes both, or a fresh one does.
         let kinds: Vec<_> = attachments
             .iter()
             .map(|staged| staged.attachment.kind)
             .collect();
         let forced = matches!(why, RouteWhy::UsedUp { .. });
-        if !forced && handoff::budget(text, &kinds, handoff::Usage::default()) == 0 {
-            return;
+        let left = self.held.get(&lead).and_then(|held| {
+            let there = |native: &&Native| native.account == steps[to].account;
+            held.natives.iter().find(there)
+        });
+        let fits = match left {
+            Some(native) => native.has_room(text, &kinds),
+            None => handoff::has_room(text, &kinds, handoff::Usage::default()),
+        };
+        if fits || forced {
+            self.route_to(lead, &steps, to, (why, back_at), None);
         }
-        self.route_to(lead, &steps, to, (why, back_at), None);
     }
 
     /// Queues the move of an agent to step `to`, telling it to go on after
@@ -513,10 +662,14 @@ impl Manager {
         info!(%lead, step = to, ?why, "the agent moves along its priority list");
         let routed = Routed {
             line,
-            by_choice: !matches!(why, RouteWhy::UsedUp { .. } | RouteWhy::Asked),
+            by_choice: matches!(
+                why,
+                RouteWhy::RoomAgain | RouteWhy::Kept { .. } | RouteWhy::AheadOfPace { .. }
+            ),
+            go_on,
         };
         self.routes.waits.remove(&lead);
-        self.queue_route(lead, step, effort, routed, go_on);
+        self.queue_route(lead, step, effort, routed);
     }
 
     /// What a line about a move says of one end of it.
@@ -527,10 +680,12 @@ impl Manager {
         login: LoginKind,
         model: Option<&str>,
     ) -> RouteEnd {
+        let paid = (self.account(account)).is_some_and(|account| self.costs_by_use(&account));
         RouteEnd {
             account,
             vendor,
             local: login == LoginKind::ModelServer,
+            by_use: paid,
             model: model.filter(|model| !model.is_empty()).map(|model| {
                 self.label_of(account, model)
                     .unwrap_or_else(|| model.to_owned())
@@ -545,7 +700,6 @@ impl Manager {
         &self,
         mut spec: AgentSpec,
         workspace: WorkspaceId,
-        dispatcher: bool,
     ) -> (AgentSpec, Route) {
         let plain = Route::default();
         let guest = (self.workspaces.container(workspace)).map(|_| workspace);
@@ -566,19 +720,11 @@ impl Manager {
         let who = Runner {
             lead: None,
             guest,
-            dispatcher,
+            origin: spec.origin.as_deref().copied(),
+            mode: spec.permission.unwrap_or_else(|| self.default_mode()),
             asked: false,
         };
-        let mut weighed = self.weighed(&who, &steps);
-        if let Some(grant) = (spec.origin.as_ref())
-            .and_then(|origin| self.agent_tools.permissions.get(&origin.permission))
-        {
-            for (step, weighed) in steps.iter().zip(&mut weighed) {
-                if (self.account(step.account)).is_none_or(|account| !lets(grant, &account)) {
-                    weighed.blocked = Some("The agent that starts it may not use it.".to_owned());
-                }
-            }
-        }
+        let weighed = self.weighed(&who, &steps);
         let rules = self.device_settings().routing;
         let start = routing::start(self.clock.wall(), &rules, &weighed, pick);
         let step = &steps[start.step];
@@ -621,12 +767,17 @@ impl Manager {
         let who = Runner {
             lead: None,
             guest: workspace.filter(|at| self.workspaces.container(*at).is_some()),
-            dispatcher: false,
+            origin: None,
+            mode: self.default_mode(),
             asked: false,
         };
         let rules = self.device_settings().routing;
         let weighed = self.weighed(&who, &steps);
-        let step = &steps[routing::start(self.clock.wall(), &rules, &weighed, 0).step];
+        let to = routing::start(self.clock.wall(), &rules, &weighed, 0).step;
+        if weighed[to].blocked.is_some() {
+            return None;
+        }
+        let step = &steps[to];
         Some(json!({
             "vendor": self.account(step.account)?.vendor,
             "account": step.account,
@@ -642,12 +793,8 @@ impl Manager {
     /// room.
     pub(super) fn route_moved(&mut self, moved: &Moved) {
         let lead = moved.agent;
-        let Some(held) = self.held.get_mut(&lead).filter(|_| self.routes.on) else {
+        if !self.routes.on || !self.held.contains_key(&lead) {
             return;
-        };
-        if is_busy(&moved.to) && held.route.unproven {
-            held.route.unproven = false;
-            self.mark_dirty(lead);
         }
         if let Activity::WaitingForLimitReset { resets_at } = &moved.to
             && moved.from.as_ref().is_some_and(is_busy)
@@ -700,24 +847,38 @@ impl Manager {
     }
 
     /// Moves an agent a limit cut off on to a step with room, or has it
-    /// wait for the first one.
-    fn route_cut(&mut self, lead: AgentId) {
+    /// wait for the first one. While something it started still runs, or a
+    /// switch of its is under way, it's looked at again once that's over.
+    pub(super) fn route_cut(&mut self, lead: AgentId) {
         self.routes.waits.remove(&lead);
+        self.routes.held_up.remove(&lead);
+        let gone = !self.routes.on || self.has_left(lead);
+        // One you paused, or that couldn't be brought back, waits for you.
         let waits = self.held.get(&lead).is_some_and(|held| {
-            matches!(held.agent.activity, Activity::WaitingForLimitReset { .. })
-                || held.cut_at_limit
+            is_cut(held) && !gone && held.paused.is_none() && held.fault.is_none()
         });
-        if !waits || !self.may_route(lead) {
+        if !waits || !self.goes_on(lead) || !self.follows_list(lead) {
+            return;
+        }
+        if !self.may_route(lead) {
+            self.routes.held_up.insert(lead);
             return;
         }
         let Some((_, steps, look)) = self.routed(lead, false) else {
             return;
         };
         match look.decision {
-            Decision::Move { to, why, back_at } => {
-                self.drop_carry_on(lead);
-                let go_on = routed_message(&self.cut(lead).items);
-                self.route_to(lead, &steps, to, (why, back_at), Some(go_on));
+            Decision::Move { to, why, back_at } => match self.unread_until(lead, &steps) {
+                Some(until) => {
+                    self.routes.waits.insert(lead, until);
+                }
+                None => {
+                    let go_on = routed_message(&self.cut(lead).items);
+                    self.route_to(lead, &steps, to, (why, back_at), Some(go_on));
+                }
+            },
+            Decision::Stay(Some((_, RouteHold::Busy))) => {
+                self.routes.held_up.insert(lead);
             }
             Decision::Wait { until: Some(until) } => {
                 self.routes.waits.insert(lead, until);
@@ -725,6 +886,46 @@ impl Manager {
             // Its own account has room again, so what carries it on there
             // does.
             _ => {}
+        }
+    }
+
+    /// Whether an agent a limit cut off goes on by itself, unless you
+    /// turned that off for it.
+    fn goes_on(&self, lead: AgentId) -> bool {
+        self.hub.inbox(lead).continue_at_limit != Some(false)
+    }
+
+    /// Whether a held lead goes by a list, rather than staying on what you
+    /// picked.
+    pub(super) fn follows_list(&self, lead: AgentId) -> bool {
+        self.held.get(&lead).is_some_and(|held| !held.route.stays) && self.list_of(lead).is_some()
+    }
+
+    /// Until when an agent that was cut off waits for a reading of the
+    /// accounts on `steps`, right after `maxd` started, if it does.
+    fn unread_until(&self, lead: AgentId, steps: &[RouteStep]) -> Option<Timestamp> {
+        let until = self.routes.read_by.filter(|at| *at > self.clock.wall())?;
+        let own = self.held.get(&lead)?.account;
+        (steps.iter())
+            .filter(|step| step.account != own)
+            .filter_map(|step| self.account(step.account))
+            .any(|account| {
+                account.login != LoginKind::ModelServer
+                    && account.usage.is_none()
+                    && account.usage_failure.is_none()
+            })
+            .then_some(until)
+    }
+
+    /// Looks again at the agents that were cut off and had something under
+    /// way, once it's over.
+    pub(super) fn routes_held_up(&mut self) {
+        let free: Vec<AgentId> = (self.routes.held_up.iter().copied())
+            .filter(|lead| self.may_route(*lead) && !self.works(*lead))
+            .collect();
+        for lead in free {
+            self.route_cut(lead);
+            self.show_route(lead);
         }
     }
 
@@ -755,13 +956,14 @@ impl Manager {
     /// holds nobody any more, and an agent that waited for a step with room
     /// goes there.
     pub(super) fn routes_stale(&mut self) {
-        let on = self.device_settings().routing.on;
-        let was = std::mem::replace(&mut self.routes.on, on);
-        if !self.routes.on {
-            if was {
-                self.routes_off();
+        match (self.routes.on, self.device_settings().routing.on) {
+            (false, false) => return,
+            (true, false) => return self.routes_off(),
+            (false, true) => {
+                self.routes_on();
+                self.note_cuts();
             }
-            return;
+            (true, true) => {}
         }
         let hub = self.hub.clone();
         self.routes.cuts.retain(|cut| {
@@ -803,14 +1005,42 @@ impl Manager {
         self.route_waiting();
     }
 
-    /// Looks again at the agents that wait for a step with room, and shows
-    /// where each agent stands.
-    pub(super) fn route_waiting(&mut self) {
-        let waits: Vec<AgentId> = self.routes.waits.keys().copied().collect();
-        for lead in waits {
+    /// Looks again at the agents a limit cut off, and shows where each
+    /// agent stands.
+    fn route_waiting(&mut self) {
+        for lead in self.cut_leads() {
             self.route_cut(lead);
         }
         self.show_routes();
+    }
+
+    /// Takes up the limits that cut agents off while lists were off, so
+    /// they go on with a step that has room.
+    fn note_cuts(&mut self) {
+        let now = self.clock.wall();
+        for lead in self.cut_leads() {
+            let resets_at = (self.held.get(&lead)).and_then(|held| match &held.agent.activity {
+                Activity::WaitingForLimitReset { resets_at } => *resets_at,
+                _ => held.limit_resets_at,
+            });
+            if resets_at.is_none_or(|at| at > now) {
+                self.note_cut(lead, resets_at);
+            }
+        }
+    }
+
+    /// Notes a pick of yours that `outcome` says went through, and hands
+    /// the outcome on.
+    pub(super) fn picked_if(
+        &mut self,
+        agent: AgentId,
+        picks: bool,
+        outcome: ActionOutcome,
+    ) -> ActionOutcome {
+        if picks && outcome == ActionOutcome::Done {
+            self.picked(agent);
+        }
+        outcome
     }
 
     /// You picked what an agent runs, so its list leaves it there.
@@ -832,6 +1062,7 @@ impl Manager {
     pub(super) fn route_stay(&mut self, lead: AgentId) -> ActionOutcome {
         self.picked(lead);
         self.routes.waits.remove(&lead);
+        self.routes.held_up.remove(&lead);
         self.cancel_route(lead);
         self.show_route(lead);
         ActionOutcome::Done
@@ -856,14 +1087,8 @@ impl Manager {
         }
         let outcome = match look.decision {
             Decision::Move { to, why, back_at } => {
-                let cut = matches!(
-                    (self.held.get(&lead)).map(|held| &held.agent.activity),
-                    Some(Activity::WaitingForLimitReset { .. })
-                );
+                let cut = self.held.get(&lead).is_some_and(is_cut);
                 let go_on = cut.then(|| routed_message(&self.cut(lead).items));
-                if cut {
-                    self.drop_carry_on(lead);
-                }
                 self.route_to(lead, &steps, to, (why, back_at), go_on);
                 ActionOutcome::Done
             }
@@ -896,6 +1121,8 @@ impl Manager {
 
     /// An agent's move along its list was made.
     pub(super) fn route_made(&mut self, lead: AgentId, routed: &Routed) {
+        // It goes on here now, so nothing is owed at the old limit's reset.
+        self.drop_carry_on(lead);
         let now = self.clock.wall();
         let moved = &routed.line.moved;
         let Some(held) = self.held.get_mut(&lead) else {
@@ -909,6 +1136,7 @@ impl Manager {
         }
         route.stays = false;
         route.unproven = moved.from.account != moved.to.account;
+        route.handed = None;
         self.save(lead);
         if self.device_settings().routing.notify {
             self.hub.post_update(lead, told(&routed.line.moved));
@@ -933,9 +1161,9 @@ impl Manager {
         (self.routes.skipped).insert((lead, moved.to.account), (until, reason.to_owned()));
     }
 
-    /// An agent's CLI didn't come up. Right after a move along its list it
-    /// goes on with another step, which can be the one it left. Returns
-    /// whether it does.
+    /// An agent's CLI didn't come up, or keeps ending. When it got nothing
+    /// done since a move along its list, it goes on with another step, which
+    /// can be the one it left. Returns whether it does.
     pub(super) fn route_fault(&mut self, lead: AgentId) -> bool {
         let Some(held) = self.held.get_mut(&lead) else {
             return false;
@@ -943,10 +1171,14 @@ impl Manager {
         if !std::mem::take(&mut held.route.unproven) || held.switch.is_some() {
             return false;
         }
-        let Some(reason) = held.fault.clone() else {
+        // What it was to go on with goes along, wherever it goes.
+        let go_on = held.owed.clone();
+        let account = held.account;
+        let fault = held.fault.clone();
+        self.take_back(lead);
+        let Some(reason) = fault else {
             return false;
         };
-        let account = held.account;
         let until = Timestamp(self.clock.wall().0 + SKIP_FOR);
         (self.routes.skipped).insert((lead, account), (until, reason.clone()));
         let Some((_, steps, look)) = self.routed(lead, false) else {
@@ -954,11 +1186,13 @@ impl Manager {
         };
         let (to, back_at) = match look.decision {
             Decision::Move { to, back_at, .. } => (to, back_at),
-            // With nowhere to go on, it waits where it came from.
+            // With nowhere to go on, it waits where it came from, unless
+            // that didn't come up either.
             _ => {
                 let from = (self.held.get(&lead))
                     .and_then(|held| held.natives.last())
-                    .map(|native| native.account);
+                    .map(|native| native.account)
+                    .filter(|from| !self.routes.skipped.contains_key(&(lead, *from)));
                 match steps.iter().position(|step| Some(step.account) == from) {
                     Some(to) => (to, None),
                     None => return false,
@@ -973,7 +1207,7 @@ impl Manager {
             &steps,
             to,
             (RouteWhy::Blocked { reason }, back_at),
-            None,
+            go_on,
         );
         true
     }
@@ -1067,19 +1301,17 @@ fn lets(grant: &Permission, account: &Account) -> bool {
         && (grant.accounts.as_ref()).is_none_or(|allowed| allowed.contains(&account.id))
 }
 
-/// Whether an agent may go to `step` without a handoff of its whole
-/// conversation: it's on that account, or left a session there.
-fn has_run(held: &Held, step: &RouteStep) -> bool {
-    let left = |native: &super::held::Native| native.account == step.account;
-    held.account == step.account || held.natives.iter().any(left)
+/// Whether a usage limit cut an agent off and it didn't go on since.
+fn is_cut(held: &Held) -> bool {
+    held.cut_at_limit || matches!(held.agent.activity, Activity::WaitingForLimitReset { .. })
 }
 
 /// How a line from MaxHQ names one end of a move.
 fn name(end: &RouteEnd) -> String {
-    let vendor = if end.local {
-        "Local"
-    } else {
-        end.vendor.name()
+    let vendor = match end.local {
+        true if end.by_use => "a cloud service",
+        true => "Local",
+        false => end.vendor.name(),
     };
     match &end.model {
         Some(model) => format!("{vendor} ({model})"),

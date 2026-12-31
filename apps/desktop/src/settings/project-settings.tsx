@@ -548,6 +548,10 @@ export const ProjectSettingsPage = ({
 				{folders.map((device) => (
 					<ProjectCommands key={device} project={project} device={device} />
 				))}
+				{/* Above the device's card, which the first thing kept there brings in. */}
+				{[...new Set([...folders, ...devices])].map((device) => (
+					<ProjectPriorityList key={device} project={project} device={device} />
+				))}
 				{devices.length === 0 ? (
 					<p className="text-xs text-muted-foreground">
 						{translate("A device keeps a project's settings once it hosts workspaces.")}
@@ -557,9 +561,6 @@ export const ProjectSettingsPage = ({
 						<OnDevice key={device} project={project} device={device} />
 					))
 				)}
-				{[...new Set([...devices, ...folders])].map((device) => (
-					<ProjectPriorityList key={device} project={project} device={device} />
-				))}
 				{folders.map((device) => (
 					<ProjectWorktrees key={device} project={project} device={device} />
 				))}

@@ -39,6 +39,7 @@ export type RouteLook = {
 const endName = (view: ViewState | null, end: RouteEnd): string => {
 	const account = view?.tables.account.get(end.account);
 	if (view && account) return accountName(account, view.tables.model_server);
+	if (end.by_use === true) return t("a cloud service");
 	return end.local === true ? kindName("local") : VENDOR_NAME[end.vendor];
 };
 
@@ -122,6 +123,25 @@ const GO: SwitchAction = {
 	ask: { ask: "follow", now: true },
 };
 
+/** What an agent does in a turn, which a move waits for. */
+const IN_TURN: ReadonlySet<Agent["activity"]["state"]> = new Set([
+	"busy",
+	"busy_in_subagents",
+	"needs_input",
+]);
+
+/** What moving now offers one that left something running. */
+const GO_AND_END: SwitchAction = {
+	id: GO.id,
+	get label() {
+		return GO.label;
+	},
+	get detail() {
+		return t("Ends what it left running, such as a dev server, and goes on there.");
+	},
+	ask: GO.ask,
+};
+
 const STAY: SwitchAction = {
 	id: "stay",
 	get label() {
@@ -174,11 +194,12 @@ export const routeLook = (view: ViewState, agent: Agent, now: Timestamp): RouteL
 			actions: [GO, STAY],
 		};
 	if (held == null) return { title, note: null, actions: steps.length > 1 ? [STAY] : [] };
+	const go = held.by.hold === "busy" && !IN_TURN.has(agent.activity.state) ? GO_AND_END : GO;
 	const stuck = held.by.hold === "used_up" || held.by.hold === "blocked";
 	return {
 		title,
 		note: holdText(stepName(view, steps[held.step]), held.by, now),
-		actions: stuck ? [STAY] : [GO, STAY],
+		actions: stuck ? [STAY] : [go, STAY],
 	};
 };
 
@@ -241,7 +262,8 @@ export const routedLine = (
 		same && !named && from.model != null
 			? t("{{account}}, {{model}}", { account: endName(view, from), model: from.model })
 			: endName(view, from);
-	const line = whyText(reason, left, same && to.model != null ? to.model : endName(view, to));
+	const said = whyText(reason, left, same && to.model != null ? to.model : endName(view, to));
+	const line = to.by_use === true ? `${said} ${t("It costs money by use.")}` : said;
 	return item.back_at == null
 		? line
 		: `${line} ${t("Back once it has room again, on {{when}}.", { when: formatFullWhen(item.back_at) })}`;

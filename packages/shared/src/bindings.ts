@@ -17338,11 +17338,16 @@ export type RouteEnd = {
 	vendor: Vendor,
 	/**  Whether it's a local model, shown as Local and never as Claude. */
 	local?: boolean,
+	/**  Whether it costs money by use, as a cloud service's model does. */
+	by_use?: boolean,
 	/**  The model, as the account's list called it, if it had one set. */
 	model?: string | null,
 };
 
-/**  Why an agent isn't on the higher step it would rather be on. */
+/**
+ *  Why an agent isn't on the step it would rather be on: a higher one, or
+ *  the next when its own is used up.
+ */
 export type RouteHeld = {
 	/**  That step, counted from 0. */
 	step: number,
@@ -17350,7 +17355,7 @@ export type RouteHeld = {
 	by: RouteHold,
 };
 
-/**  What keeps an agent from going back to a higher step. */
+/**  What keeps an agent from going to the step it would rather be on. */
 export type RouteHold = 
 /**  The step's limit is used up, or at the share you keep of it. */
 { hold: "used_up"; 
@@ -17453,6 +17458,11 @@ export type RouteStep = {
 	 *  that's here stays until the limit is reached.
 	 */
 	spare?: boolean,
+	/**
+	 *  Whether you put it here knowing that it costs money by use, as a
+	 *  cloud service's model does. No agent goes to such a step without it.
+	 */
+	by_use?: boolean,
 };
 
 /**  Why an agent moves to another step. */

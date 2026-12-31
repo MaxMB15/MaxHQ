@@ -214,6 +214,8 @@ impl Manager {
             self.stop_settled(agent);
         }
         if matches!(change, InboxChange::Routing { .. }) {
+            // One a limit cut off may have somewhere to go on now.
+            self.route_cut(agent);
             self.show_route(agent);
         }
         ActionOutcome::Done

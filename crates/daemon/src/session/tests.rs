@@ -108,6 +108,7 @@ mod restarts;
 mod rewind;
 mod rewind_files;
 mod routing;
+mod routing_costs_nothing;
 mod running;
 mod saves;
 mod status_tools;

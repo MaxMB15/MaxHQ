@@ -231,7 +231,7 @@ export const HandoffRow = ({ item }: { item: ItemOf<"handoff"> }) => {
 	const kinds = handoffKinds(item);
 	return (
 		<Divider icon={<ArrowRightLeft size={12} strokeWidth={1.9} aria-hidden />}>
-			{handoffTitle(item.status)}
+			{handoffTitle(item.status)}{" "}
 			<span className="inline-flex items-center gap-1">
 				<HandoffEnd kind={kinds.from} model={item.from_model} />
 				<ArrowRight size={11} strokeWidth={1.9} aria-label={translate("to")} />

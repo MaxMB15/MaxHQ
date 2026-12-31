@@ -155,6 +155,67 @@ describe("a priority list", () => {
 		]);
 	});
 
+	it("leaves what costs money by use to you, and says so", () => {
+		const server = (id: string, cloud: boolean) => ({
+			entity: "model_server" as const,
+			id,
+			device: "mac",
+			kind: { type: "external" as const, flavor: "other" as const },
+			label: cloud ? "OpenRouter" : "Workstation",
+			base_url: "http://127.0.0.1:1",
+			token: false,
+			cloud,
+			probe: null,
+			models: [],
+		});
+		const runs = (id: string) =>
+			account({
+				id,
+				device: "mac",
+				login: "model_server",
+				model_server: `${id}-server`,
+				models: [model("glm", "GLM", true)],
+			});
+		const [cloud, local] = [runs("cloud"), runs("local")];
+		const seen = view({ accounts: [CLAUDE, CODEX, cloud] });
+		const withServers = (now: typeof seen, ...servers: ReturnType<typeof server>[]) =>
+			applySnapshot({
+				seq: 2,
+				entities: [
+					...[...now.tables.account.values()].map((one) => ({
+						...one,
+						entity: "account" as const,
+					})),
+					...servers,
+				],
+			});
+		const paid = withServers(seen, server("cloud-server", true));
+		const plans = [{ account: "claude" }, { account: "codex" }];
+		expect(suggestedSteps(paid, "mac")).toEqual(plans);
+		expect(firstPlans(paid, "mac").flatMap((one) => one.steps)).not.toContainEqual(
+			expect.objectContaining({ account: "cloud" })
+		);
+		// One on hardware you run costs nothing more.
+		const free = withServers(
+			view({ accounts: [CLAUDE, CODEX, cloud, local] }),
+			server("cloud-server", true),
+			server("local-server", false)
+		);
+		expect(suggestedSteps(free, "mac")).toEqual([...plans, { account: "local" }]);
+		// A server nobody reported may cost money.
+		expect(suggestedSteps(withServers(seen), "mac")).toEqual(plans);
+
+		// Added by hand, it says you know, and the list says what it costs.
+		const option = addOptions(paid, "mac", plans).find((one) => one.value === "cloud");
+		expect(option?.detail).toBe("Costs money by use");
+		const added = withAccount(paid, plans, cloud);
+		expect(added[2]).toEqual({ account: "cloud", by_use: true });
+		expect(withChoice(added, 2, { model: "glm" })[2]!.by_use).toBe(true);
+		const notes = (steps: RouteStep[]) => stepRows(paid, steps, NOW).map((row) => row.note);
+		expect(notes(added)[2]).toBe("Costs money by use");
+		expect(notes([{ account: "cloud" }])[0]).toMatch(/^It costs money by use, so no agent/);
+	});
+
 	it("shows each step with its choices and whether it's used up", () => {
 		const steps: RouteStep[] = [
 			{ account: "claude" },
