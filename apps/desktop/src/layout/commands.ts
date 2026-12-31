@@ -7,6 +7,7 @@
 
 import type { DockviewApi, DockviewGroupPanel, IDockviewPanel } from "dockview-react";
 
+import { closePanel } from "./close-guard";
 import { hasRoom } from "./room";
 
 /** A way to move focus from one group to the next. */
@@ -154,10 +155,9 @@ export const toggleMaximized = (group: DockviewGroupPanel | undefined): boolean 
 	return true;
 };
 
-/** Closes the focused pane. Its agent keeps running. */
+/** Closes the focused pane, which may ask first. Its agent keeps running. */
 export const closePane = (api: DockviewApi): boolean => {
 	const panel = api.activePanel;
 	if (!panel) return false;
-	panel.api.close();
-	return true;
+	return closePanel(panel);
 };

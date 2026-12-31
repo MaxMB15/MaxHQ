@@ -122,10 +122,23 @@
         "Editor",
         "Default editor",
         "Last used",
+        "MaxHQ",
         "Cursor",
         "VS Code"
       ],
       "title": "Open in"
+    },
+    {
+      "id": "settings/file-editor",
+      "link": "maxhq://settings/file-editor",
+      "terms": [
+        "Save by itself",
+        "Text size",
+        "Tab size",
+        "Wrap long lines",
+        "Minimap"
+      ],
+      "title": "Editor"
     },
     {
       "id": "settings/above-conversation",
@@ -620,6 +633,7 @@
         "Sidebar",
         "Inbox",
         "Panes",
+        "Editor",
         "Changes",
         "Find",
         "Composer",
@@ -661,8 +675,28 @@
         "Close the tab",
         "Reopen the last closed tab",
         "Show the agent's changes",
+        "Go to a file",
+        "Search in files",
         "Show or hide the terminal panel",
         "Jump to the previous or next command, in a terminal",
+        "Save the file",
+        "Save every file",
+        "Close the file",
+        "Show or hide the files beside the panes",
+        "Go to the Explorer",
+        "Go to Source control",
+        "Open the file beside itself",
+        "Ask an agent about the selected lines",
+        "Back to where you were",
+        "Forward again",
+        "Select the next one like it",
+        "Select every one like it",
+        "Comment the lines out, or in again",
+        "Replace in the file",
+        "Move the lines up or down",
+        "Add a cursor above or below",
+        "Go to a line",
+        "Have Tab move on instead of indenting, or indent again",
         "Go from file to file, on a file's name",
         "Go into the file's lines, on a file's name",
         "Mark the file as viewed, on a file's name",
@@ -1351,6 +1385,24 @@
     },
     {
       "group": "Panes",
+      "id": "shortcut/go-to-a-file",
+      "keys": [
+        "⌘P"
+      ],
+      "link": "maxhq://settings/shortcuts",
+      "title": "Go to a file"
+    },
+    {
+      "group": "Panes",
+      "id": "shortcut/search-in-files",
+      "keys": [
+        "⇧⌘F"
+      ],
+      "link": "maxhq://settings/shortcuts",
+      "title": "Search in files"
+    },
+    {
+      "group": "Panes",
       "id": "shortcut/show-or-hide-the-terminal-panel",
       "keys": [
         "⌃`"
@@ -1367,6 +1419,170 @@
       ],
       "link": "maxhq://settings/shortcuts",
       "title": "Jump to the previous or next command, in a terminal"
+    },
+    {
+      "group": "Editor",
+      "id": "shortcut/save-the-file",
+      "keys": [
+        "⌘S"
+      ],
+      "link": "maxhq://settings/shortcuts",
+      "title": "Save the file"
+    },
+    {
+      "group": "Editor",
+      "id": "shortcut/save-every-file",
+      "keys": [
+        "⌥⌘S"
+      ],
+      "link": "maxhq://settings/shortcuts",
+      "title": "Save every file"
+    },
+    {
+      "group": "Editor",
+      "id": "shortcut/close-the-file",
+      "keys": [
+        "⌘W"
+      ],
+      "link": "maxhq://settings/shortcuts",
+      "title": "Close the file"
+    },
+    {
+      "group": "Editor",
+      "id": "shortcut/show-or-hide-the-files-beside-the-panes",
+      "keys": [
+        "⌘B"
+      ],
+      "link": "maxhq://settings/shortcuts",
+      "title": "Show or hide the files beside the panes"
+    },
+    {
+      "group": "Editor",
+      "id": "shortcut/go-to-the-explorer",
+      "keys": [
+        "⇧⌘E"
+      ],
+      "link": "maxhq://settings/shortcuts",
+      "title": "Go to the Explorer"
+    },
+    {
+      "group": "Editor",
+      "id": "shortcut/go-to-source-control",
+      "keys": [
+        "⇧⌃G"
+      ],
+      "link": "maxhq://settings/shortcuts",
+      "title": "Go to Source control"
+    },
+    {
+      "group": "Editor",
+      "id": "shortcut/open-the-file-beside-itself",
+      "keys": [
+        "⌘\\"
+      ],
+      "link": "maxhq://settings/shortcuts",
+      "title": "Open the file beside itself"
+    },
+    {
+      "group": "Editor",
+      "id": "shortcut/ask-an-agent-about-the-selected-lines",
+      "keys": [
+        "⌘I"
+      ],
+      "link": "maxhq://settings/shortcuts",
+      "title": "Ask an agent about the selected lines"
+    },
+    {
+      "group": "Editor",
+      "id": "shortcut/back-to-where-you-were",
+      "keys": [
+        "⌃-"
+      ],
+      "link": "maxhq://settings/shortcuts",
+      "title": "Back to where you were"
+    },
+    {
+      "group": "Editor",
+      "id": "shortcut/forward-again",
+      "keys": [
+        "⇧⌃-"
+      ],
+      "link": "maxhq://settings/shortcuts",
+      "title": "Forward again"
+    },
+    {
+      "group": "Editor",
+      "id": "shortcut/select-the-next-one-like-it",
+      "keys": [
+        "⌘D"
+      ],
+      "link": "maxhq://settings/shortcuts",
+      "title": "Select the next one like it"
+    },
+    {
+      "group": "Editor",
+      "id": "shortcut/select-every-one-like-it",
+      "keys": [
+        "⇧⌘L"
+      ],
+      "link": "maxhq://settings/shortcuts",
+      "title": "Select every one like it"
+    },
+    {
+      "group": "Editor",
+      "id": "shortcut/comment-the-lines-out-or-in-again",
+      "keys": [
+        "⌘/"
+      ],
+      "link": "maxhq://settings/shortcuts",
+      "title": "Comment the lines out, or in again"
+    },
+    {
+      "group": "Editor",
+      "id": "shortcut/replace-in-the-file",
+      "keys": [
+        "⌥⌘F"
+      ],
+      "link": "maxhq://settings/shortcuts",
+      "title": "Replace in the file"
+    },
+    {
+      "group": "Editor",
+      "id": "shortcut/move-the-lines-up-or-down",
+      "keys": [
+        "⌥↑",
+        "⌥↓"
+      ],
+      "link": "maxhq://settings/shortcuts",
+      "title": "Move the lines up or down"
+    },
+    {
+      "group": "Editor",
+      "id": "shortcut/add-a-cursor-above-or-below",
+      "keys": [
+        "⌥⌘↑",
+        "⌥⌘↓"
+      ],
+      "link": "maxhq://settings/shortcuts",
+      "title": "Add a cursor above or below"
+    },
+    {
+      "group": "Editor",
+      "id": "shortcut/go-to-a-line",
+      "keys": [
+        "⌃G"
+      ],
+      "link": "maxhq://settings/shortcuts",
+      "title": "Go to a line"
+    },
+    {
+      "group": "Editor",
+      "id": "shortcut/have-tab-move-on-instead-of-indenting-or-indent-again",
+      "keys": [
+        "⌃⇧M"
+      ],
+      "link": "maxhq://settings/shortcuts",
+      "title": "Have Tab move on instead of indenting, or indent again"
     },
     {
       "group": "Changes",

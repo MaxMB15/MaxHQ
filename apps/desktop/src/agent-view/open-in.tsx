@@ -5,7 +5,7 @@
 // Adapted from MIT-licensed code, see THIRD_PARTY_NOTICES: opening a
 // workspace, or a file in it at a line, in an editor on this Mac. The header's
 // split button opens the editor you used last and its chevron lists the
-// others, then Terminal, which opens the agent's shell in the terminal
+// others, MaxHQ's own first among them, then Terminal, which opens the agent's shell in the terminal
 // panel; with no editor the button is a menu with only Terminal. A menu
 // lists them all, a sidebar row's menu offers the one the button uses,
 // and a file row in the timeline opens that file. When the
@@ -24,13 +24,13 @@ import {
 	CircleAlert,
 	Ellipsis,
 	Eye,
+	PanelLeftOpen,
 	SquareArrowOutUpRight,
 	SquareTerminal,
 } from "lucide-react";
 import { useMemo, useState } from "react";
 
 import { useServices, useSteadyView, useView } from "@/app/services";
-import { panesOf } from "@/layout/panes";
 import { Button, buttonLook, IconButton } from "@/components/ui/button";
 import {
 	Dialog,
@@ -57,13 +57,22 @@ import { errorText } from "@maxhq/shared/timeline/store";
 import { linkForDevice } from "@maxhq/shared/view/select";
 
 import { useRow } from "@maxhq/shared/agent-view/context";
-import { setLast, useDefaultEditor, useLastEditor } from "./editor-prefs";
+import { warmMonaco } from "@/editor/monaco";
+import { editFile, openExplorer, openNamed } from "@/editor/open";
+import { checkoutOf } from "@/editor/sessions";
+import { opensFiles } from "@maxhq/shared/editor/files";
+import { deviceName } from "@maxhq/shared/view/select";
+
+import { MAXHQ_EDITOR, setLast, useDefaultEditor, useLastEditor } from "./editor-prefs";
 import { nameOf } from "@maxhq/shared/folders/path";
 import { viewerKind } from "@maxhq/shared/agent-view/viewer-files";
 import { t as translate, useI18n } from "@maxhq/shared/i18n";
 
 /** One editor this Mac has. */
 export type EditorChoice = Editors["available"][number];
+
+/** MaxHQ's own editor, which every Mac has. Its name is the same in every language. */
+export const OWN_EDITOR: EditorChoice = { id: MAXHQ_EDITOR, label: "MaxHQ" };
 
 /** This Mac's editors and every one the app knows, or undefined until the app says. */
 export const useEditors = (): Editors | undefined => {
@@ -84,7 +93,10 @@ export type OpenIn = {
 	readonly editors: readonly EditorChoice[];
 	/** The editor the buttons use, or null when the default editor is None. */
 	readonly preferred: EditorChoice | null;
+	/** How the editors on this Mac get there. */
 	readonly reach: EditorReach;
+	/** How one of them gets there. MaxHQ's own goes through the device's maxd. */
+	readonly reachOf: (editor: EditorChoice) => EditorReach;
 	/** Opens the workspace, or a file in it, and resolves to why it couldn't, or null. */
 	readonly open: (editor: EditorChoice, at?: OpenAt) => Promise<string | null>;
 	/**
@@ -98,14 +110,20 @@ export type OpenIn = {
 /** The first part of every SSH include query's key. */
 const SSH_INCLUDE = "ssh-include";
 
-/** The Open in controls' state, or null while there's no workspace or no editor. */
-export const useOpenIn = (workspace: WorkspaceId | undefined): OpenIn | null => {
+/**
+ * The Open in controls' state, or null while there's no workspace or the app
+ * hasn't said which editors there are. MaxHQ's own opens the files of
+ * `agent`, or the workspace's without one.
+ */
+export const useOpenIn = (workspace: WorkspaceId | undefined, agent?: AgentId): OpenIn | null => {
 	const { t: translate } = useI18n();
 	const services = useServices();
 	const { source } = services;
 	const editors = useEditors()?.available;
 	const found = useView((s) => (workspace ? s.view.tables.workspace.get(workspace) : undefined));
 	const link = useView((s) => (found ? linkForDevice(s.view, found.device) : undefined));
+	const takesFiles = useView((s) => (found ? opensFiles(s.view, found.device) : false));
+	const device = useView((s) => (found ? deviceName(s.view, found.device) : ""));
 	const last = useLastEditor();
 	const fixed = useDefaultEditor();
 	// A container's alias comes once it runs and its guest reports a host
@@ -142,10 +160,30 @@ export const useOpenIn = (workspace: WorkspaceId | undefined): OpenIn | null => 
 	);
 
 	return useMemo(() => {
-		if (!found || !editors || editors.length === 0) return null;
-		const preferred = preferredEditor(editors, last, fixed);
+		if (!found || !editors) return null;
+		const all = [OWN_EDITOR, ...editors];
+		// With a maxd that opens no files yet, the button stays on one that works.
+		const preferred = preferredEditor(takesFiles ? all : editors, last, fixed);
+		const reach = editorReach(found, link, include);
+		const own: EditorReach = takesFiles
+			? { kind: "local" }
+			: {
+					kind: "unavailable",
+					reason: translate("Update maxd on {{device}} to open files here.", { device }),
+				};
 		const open = async (editor: EditorChoice, at?: OpenAt): Promise<string | null> => {
 			setLast(services, editor.id);
+			if (editor.id === OWN_EDITOR.id) {
+				if (at && agent) void editFile(services, agent, at.path, { line: at.line });
+				else
+					openExplorer(
+						services,
+						agent
+							? checkoutOf(services, agent)
+							: { kind: "workspace", workspace: found.id }
+					);
+				return null;
+			}
 			try {
 				const result = await source.openInEditor(editor.id, found.id, at?.path, at?.line);
 				return result.status === "ok" ? null : errorText(result.error);
@@ -165,9 +203,10 @@ export const useOpenIn = (workspace: WorkspaceId | undefined): OpenIn | null => 
 			return state;
 		};
 		return {
-			editors,
+			editors: all,
 			preferred,
-			reach: editorReach(found, link, include),
+			reach,
+			reachOf: (editor) => (editor.id === OWN_EDITOR.id ? own : reach),
 			open,
 			setupSsh,
 		};
@@ -182,6 +221,9 @@ export const useOpenIn = (workspace: WorkspaceId | undefined): OpenIn | null => 
 		fixed,
 		include,
 		includeKey,
+		takesFiles,
+		device,
+		agent,
 		translate,
 	]);
 };
@@ -390,7 +432,7 @@ const usePick = (openIn: OpenIn | null, report: Report) => {
 	const [pick, setPick] = useState<Pick | null>(null);
 	const choose = (editor: EditorChoice, at?: OpenAt) => {
 		if (!openIn) return;
-		if (asks(openIn.reach)) {
+		if (asks(openIn.reachOf(editor))) {
 			setPick({ editor, at });
 			return;
 		}
@@ -416,18 +458,21 @@ const EditorItems = ({
 	choose: (editor: EditorChoice) => void;
 }) => {
 	useI18n();
-	const why = blocked(openIn.reach);
-	const detail = reachDetail(openIn.reach);
-	return editors.map((editor) => (
-		<MenuItem
-			key={editor.id}
-			icon={SquareArrowOutUpRight}
-			label={translate("Open in {{label}}", { label: editor.label })}
-			detail={detail}
-			disabled={why !== null}
-			onClick={() => choose(editor)}
-		/>
-	));
+	return editors.map((editor) => {
+		const own = editor.id === OWN_EDITOR.id;
+		const reach = openIn.reachOf(editor);
+		return (
+			<MenuItem
+				key={editor.id}
+				icon={own ? PanelLeftOpen : SquareArrowOutUpRight}
+				label={translate("Open in {{label}}", { label: editor.label })}
+				detail={reachDetail(reach)}
+				disabled={blocked(reach) !== null}
+				onPointerEnter={own ? warmMonaco : undefined}
+				onClick={() => choose(editor)}
+			/>
+		);
+	});
 };
 
 /** The item that opens the agent's shell in the terminal panel. */
@@ -492,12 +537,15 @@ const TerminalOnly = ({ agent, labelClassName }: { agent: AgentId; labelClassNam
  */
 export const OpenInButton = ({
 	workspace,
+	agent,
 	at,
 	onFail,
 	labelClassName,
 	terminal,
 }: {
 	workspace: WorkspaceId;
+	/** Whose files MaxHQ's own editor opens. */
+	agent: AgentId;
 	at?: OpenAt;
 	onFail: (text: string) => void;
 	/** Classes for the button's words, such as one that hides them where it's narrow. */
@@ -506,7 +554,7 @@ export const OpenInButton = ({
 	terminal?: AgentId;
 }) => {
 	useI18n();
-	const openIn = useOpenIn(workspace);
+	const openIn = useOpenIn(workspace, agent);
 	const { choose, dialog } = usePick(openIn, (editor, failure) =>
 		onFail(
 			translate("Couldn't open {{label}}. {{failure}}", {
@@ -518,7 +566,8 @@ export const OpenInButton = ({
 	if (!openIn?.preferred)
 		return terminal ? <TerminalOnly agent={terminal} labelClassName={labelClassName} /> : null;
 	const { preferred } = openIn;
-	const why = blocked(openIn.reach);
+	const why = blocked(openIn.reachOf(preferred));
+	const Icon = preferred.id === OWN_EDITOR.id ? PanelLeftOpen : SquareArrowOutUpRight;
 	const others = openIn.editors.filter((e) => e.id !== preferred.id);
 
 	return (
@@ -533,13 +582,14 @@ export const OpenInButton = ({
 						label: preferred.label,
 					})
 				}
+				onPointerEnter={preferred.id === OWN_EDITOR.id ? warmMonaco : undefined}
 				onClick={() => choose(preferred, at)}
 				className={cn(
 					PART,
 					"cursor-pointer gap-[5px] px-[7px] disabled:cursor-default disabled:opacity-60 disabled:hover:bg-transparent disabled:hover:text-secondary-foreground"
 				)}
 			>
-				<SquareArrowOutUpRight aria-hidden size={11} strokeWidth={2} />
+				<Icon aria-hidden size={11} strokeWidth={2} />
 				<span className={labelClassName}>
 					{translate("Open in {{label}}", { label: preferred.label })}
 				</span>
@@ -625,15 +675,16 @@ export const OpenInMenu = ({
  */
 const usePreferred = (
 	workspace: WorkspaceId | undefined,
+	agent: AgentId | undefined,
 	onAsk: (editor: EditorChoice) => void,
 	onFail: (text: string) => void
 ) => {
-	const openIn = useOpenIn(workspace);
+	const openIn = useOpenIn(workspace, agent);
 	return useMemo(() => {
 		if (!openIn?.preferred) return null;
 		const { preferred } = openIn;
 		const open = () => {
-			if (asks(openIn.reach)) return onAsk(preferred);
+			if (asks(openIn.reachOf(preferred))) return onAsk(preferred);
 			void openIn.open(preferred).then((failure) => {
 				if (failure)
 					onFail(
@@ -651,15 +702,17 @@ const usePreferred = (
 /** The item that opens the workspace the way `usePreferred` says, or nothing. */
 export const OpenInItem = ({
 	workspace,
+	agent,
 	onAsk,
 	onFail,
 }: {
 	workspace: WorkspaceId;
+	agent: AgentId;
 	onAsk: (editor: EditorChoice) => void;
 	onFail: (text: string) => void;
 }) => {
 	useI18n();
-	const found = usePreferred(workspace, onAsk, onFail);
+	const found = usePreferred(workspace, agent, onAsk, onFail);
 	if (!found) return null;
 	return <EditorItems openIn={found.openIn} editors={[found.preferred]} choose={found.open} />;
 };
@@ -673,13 +726,14 @@ export type EditorOpening = { readonly label: string; readonly open: () => void 
  */
 export const useEditorOpening = (
 	workspace: WorkspaceId | undefined,
+	agent: AgentId | undefined,
 	onAsk: (editor: EditorChoice) => void,
 	onFail: (text: string) => void
 ): EditorOpening | null => {
-	const found = usePreferred(workspace, onAsk, onFail);
+	const found = usePreferred(workspace, agent, onAsk, onFail);
 	return useMemo(
 		() =>
-			found && blocked(found.openIn.reach) === null
+			found && blocked(found.openIn.reachOf(found.preferred)) === null
 				? { label: found.preferred.label, open: found.open }
 				: null,
 		[found]
@@ -735,11 +789,13 @@ const ShowFileButton = ({ agent, path, line }: FileAt) => {
 	useI18n();
 	const services = useServices();
 	const workspace = useView((s) => s.view.tables.agent.get(agent)?.workspace);
-	const openIn = useOpenIn(workspace);
+	const openIn = useOpenIn(workspace, agent);
 	const [failure, setFailure] = useState<string | null>(null);
 	const { choose, dialog } = usePick(openIn, (_editor, why) => setFailure(why));
 	const name = nameOf(path);
-	const editors = openIn && !blocked(openIn.reach) ? openIn.editors : [];
+	const editors = openIn
+		? openIn.editors.filter((editor) => blocked(openIn.reachOf(editor)) === null)
+		: [];
 	return (
 		<>
 			{failure ? (
@@ -753,7 +809,7 @@ const ShowFileButton = ({ agent, path, line }: FileAt) => {
 				title={translate("Show in MaxHQ")}
 				onClick={() => {
 					setFailure(null);
-					panesOf(services).openFile(agent, path, { line });
+					openNamed(services, agent, path, { line });
 				}}
 				className={ROW_BUTTON}
 			>
@@ -811,10 +867,10 @@ export const OpenFileButtons = (at: FileAt) => {
 const EditFileButton = ({ agent, path, line }: FileAt) => {
 	useI18n();
 	const workspace = useView((s) => s.view.tables.agent.get(agent)?.workspace);
-	const openIn = useOpenIn(workspace);
+	const openIn = useOpenIn(workspace, agent);
 	const [failure, setFailure] = useState<string | null>(null);
 	const { choose, dialog } = usePick(openIn, (_editor, why) => setFailure(why));
-	if (!openIn?.preferred || blocked(openIn.reach)) return null;
+	if (!openIn?.preferred || blocked(openIn.reachOf(openIn.preferred))) return null;
 	const { preferred } = openIn;
 	const label = translate("Open {{baseName}} in {{label}}", {
 		baseName: nameOf(path),

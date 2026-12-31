@@ -41,8 +41,12 @@ describe("the shortcut list", () => {
 	it("lists every shortcut in SHORTCUTS once, as menus write it", () => {
 		onMac();
 		const rows = shortcutRows();
-		for (const s of Object.values(SHORTCUTS)) {
-			expect(rows.filter((row) => row.keys.includes(keyHint(s)))).toHaveLength(1);
+		// The editor's keys come before the app's while you're in it, so the
+		// same key can be one of each.
+		for (const [id, s] of Object.entries(SHORTCUTS)) {
+			const inEditor = id.startsWith("editor");
+			const alike = rows.filter((row) => (row.group === "Editor") === inEditor);
+			expect(alike.filter((row) => row.keys.includes(keyHint(s)))).toHaveLength(1);
 		}
 		expect(rowOf("Split down")).toEqual({
 			what: "Split down",

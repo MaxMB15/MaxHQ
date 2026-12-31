@@ -34,6 +34,7 @@ export const SHORTCUT_GROUPS = [
 	"Sidebar",
 	"Inbox",
 	"Panes",
+	"Editor",
 	"Changes",
 	"Find",
 	"Composer",
@@ -82,6 +83,52 @@ const ESCAPE: KeyName = { mac: "Esc", other: "Esc" };
 // Command, or Control off a Mac, with a key that has no letter.
 const command = (key: KeyName, mods: Mods = {}): string =>
 	keyHint({ label: onMac() ? key.mac : key.other, code: "", ...mods });
+
+// The keys the editor itself takes, the ones people look for most. They stay
+// as they are.
+const EDITOR_KEYS: readonly {
+	readonly what: () => string;
+	readonly keys: () => readonly string[];
+}[] = [
+	{
+		what: () => t("Select the next one like it"),
+		keys: () => [keyHint({ label: "D", code: "" })],
+	},
+	{
+		what: () => t("Select every one like it"),
+		keys: () => [keyHint({ label: "L", code: "", shift: true })],
+	},
+	{
+		what: () => t("Comment the lines out, or in again"),
+		keys: () => [keyHint({ label: "/", code: "" })],
+	},
+	{
+		what: () => t("Replace in the file"),
+		keys: () => [
+			onMac()
+				? keyHint({ label: "F", code: "", alt: true })
+				: keyHint({ label: "H", code: "" }),
+		],
+	},
+	{
+		what: () => t("Move the lines up or down"),
+		keys: () => [plain(UP, { alt: true }), plain(DOWN, { alt: true })],
+	},
+	{
+		what: () => t("Add a cursor above or below"),
+		keys: () => [command(UP, { alt: true }), command(DOWN, { alt: true })],
+	},
+	{
+		what: () => t("Go to a line"),
+		keys: () => [plain("G", { control: true })],
+	},
+	{
+		what: () => t("Have Tab move on instead of indenting, or indent again"),
+		keys: () => [
+			onMac() ? plain("M", { control: true, shift: true }) : plain("M", { control: true }),
+		],
+	},
+];
 
 const ATTACH: Shortcut = { label: "U", code: "KeyU" };
 
@@ -171,6 +218,8 @@ const lines = (pick: BusySend, raw: RawKeys, forms: UsualForms): readonly Line[]
 	{ what: t("Close the tab"), group: "Panes", projectsOnly: true, id: "close" },
 	{ what: t("Reopen the last closed tab"), group: "Panes", id: "reopen" },
 	{ what: t("Show the agent's changes"), group: "Panes", projectsOnly: true, id: "changes" },
+	{ what: t("Go to a file"), group: "Panes", projectsOnly: true, id: "goToFile" },
+	{ what: t("Search in files"), group: "Panes", projectsOnly: true, id: "searchFiles" },
 	{
 		what: t("Show or hide the terminal panel"),
 		group: "Panes",
@@ -184,6 +233,47 @@ const lines = (pick: BusySend, raw: RawKeys, forms: UsualForms): readonly Line[]
 		// Control alone with an arrow goes to the shell off a Mac.
 		keys: [command(UP, { shift: !onMac() }), command(DOWN, { shift: !onMac() })],
 	},
+	{ what: t("Save the file"), group: "Editor", projectsOnly: true, id: "editorSave" },
+	{ what: t("Save every file"), group: "Editor", projectsOnly: true, id: "editorSaveAll" },
+	{ what: t("Close the file"), group: "Editor", projectsOnly: true, id: "editorClose" },
+	{
+		what: t("Show or hide the files beside the panes"),
+		group: "Editor",
+		projectsOnly: true,
+		id: "editorColumn",
+	},
+	{ what: t("Go to the Explorer"), group: "Editor", projectsOnly: true, id: "editorExplorer" },
+	{
+		what: t("Go to Source control"),
+		group: "Editor",
+		projectsOnly: true,
+		id: "editorChanges",
+	},
+	{
+		what: t("Open the file beside itself"),
+		group: "Editor",
+		projectsOnly: true,
+		id: "editorSplit",
+	},
+	{
+		what: t("Ask an agent about the selected lines"),
+		group: "Editor",
+		projectsOnly: true,
+		id: "editorAsk",
+	},
+	{ what: t("Back to where you were"), group: "Editor", projectsOnly: true, id: "editorBack" },
+	{
+		what: t("Forward again"),
+		group: "Editor",
+		projectsOnly: true,
+		id: "editorForward",
+	},
+	...EDITOR_KEYS.map(({ what, keys }): Line => ({
+		what: what(),
+		group: "Editor",
+		projectsOnly: true,
+		keys: keys(),
+	})),
 	{
 		what: t("Go from file to file, on a file's name"),
 		group: "Changes",

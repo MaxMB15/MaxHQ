@@ -8,7 +8,7 @@ import { defaultJavaScriptRegexConstructor } from "shiki/engine/javascript";
 import { describe, expect, it } from "vitest";
 
 import { regexFor, unanchor } from "./highlight-regex";
-import { GRAMMARS } from "./highlight-worker";
+import { GRAMMARS } from "./grammars";
 
 describe("unanchor", () => {
 	it("keeps a leading ^", () => {

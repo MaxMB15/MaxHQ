@@ -31,6 +31,10 @@ export type ExplorerState = {
 	readonly reading: ReadonlySet<string>;
 	/** How a file differs from the last commit, and a folder by what's in it. */
 	readonly marks: ReadonlyMap<string, MarkKind>;
+	/** The files that differ from the last commit, as git lists them. */
+	readonly marked: readonly FileMark[];
+	/** Whether git found more of them than it lists. */
+	readonly markedMore: boolean;
 	/** The repository's settings that need your yes before git reads its marks. */
 	readonly trust: { readonly settings: readonly string[]; readonly token: string } | null;
 	/** Why the files couldn't be read. */
@@ -127,6 +131,8 @@ export const createExplorer = (files: CheckoutFiles, heldChanged: () => void): E
 		expanded: new Set(),
 		reading: new Set(),
 		marks: new Map(),
+		marked: [],
+		markedMore: false,
 		trust: null,
 		failure: null,
 	}));
@@ -178,12 +184,17 @@ export const createExplorer = (files: CheckoutFiles, heldChanged: () => void): E
 		const said = await files.marks(trusted);
 		if (said.kind === "needs_trust") {
 			stamp = null;
-			store.setState({ marks: new Map(), trust: said });
+			store.setState({ marks: new Map(), marked: [], markedMore: false, trust: said });
 			return;
 		}
 		agreed = trusted;
 		stamp = said.stamp;
-		store.setState({ marks: markPaths(said.marks), trust: null });
+		store.setState({
+			marks: markPaths(said.marks),
+			marked: said.marks,
+			markedMore: said.truncated,
+			trust: null,
+		});
 	};
 
 	return {

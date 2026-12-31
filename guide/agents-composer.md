@@ -763,15 +763,48 @@ To hide the line, open Settings, then **Chat**, and turn off **Files a turn edit
 <!-- id: agents-composer/open-in -->
 <!-- covers: settings/open-in -->
 
-Open the folder an agent works in with **Open in** in its header's **More** menu. MaxHQ opens it in Cursor or VS Code, even in a container on another device.
+Open the folder an agent works in with **Open in** in its header. **MaxHQ** opens it right here, beside your agents, on any device and in any container. See [Edit files in MaxHQ](#edit-files-in-maxhq). Cursor and VS Code open it too, even in a container on another device.
 
 To choose the editor, open Settings, then **Chat**, and pick a **Default editor** in the **Open in** card:
 
-- **Last used** opens the one you used last.
-- **Cursor** or **VS Code** always opens that one.
+- **Last used** opens the one you used last, and **MaxHQ** until you pick another.
+- **MaxHQ**, **Cursor** or **VS Code** always opens that one.
 - **None** hides the buttons.
 
-The same editor opens files from file rows.
+The same editor opens files from file rows. With MaxHQ, a path in a message opens there too, at its line. Pictures, PDFs, 3D models and files outside the folder open in the file viewer.
+
+## Edit files in MaxHQ
+
+<!-- id: agents-composer/editor -->
+<!-- covers: settings/file-editor -->
+
+Click **Open in MaxHQ** in an agent's header. Its files show in a column beside the sidebar, where its sub-agents otherwise are, and a file you click opens beside the agent. Close the column with its arrow or `⌘B`, and the sub-agents come back.
+
+- One click shows a file in a tab in italics, which the next file takes over. A double click, a change to the file or moving its tab keeps it.
+- The three icons on top are the **Explorer**, **Search** and **Source control**. Source control lists what changed since the last commit, and a click shows a file's changes, which you can edit. Commit, Push and Open PR are in the **Changes** pane, behind the button on top.
+- In the Explorer, right-click for a new file or folder, Rename, Delete and the path to copy. A name such as `src/new/file.ts` makes its folders too. Drag a file to move it, or onto a message to attach it. **Undo** brings back what you deleted.
+- Names git ignores are gray. A lock marks a file that looks like it holds a secret. It opens once you click **Show it**, and Search leaves it out.
+- `⌘P` goes to a file by its name, and `⇧⌘F` searches the text of all of them.
+
+A dot on a tab says the file isn't saved. `⌘S` saves it, and closing it asks. Changes you haven't saved don't last through a restart of the app.
+
+**An agent works in the same files.** What it writes shows in the file you have open as it happens, and fades from its color.
+
+- When you both changed other lines, both changes stay and nothing asks.
+- When you both changed the same lines, a bar over the file asks. **Compare** shows both, **Keep mine** keeps your text for you to save, and **Take theirs** brings in the agent's. `⌘Z` takes that back.
+- Its name over the file, with two arrows, steps through what it changed there. Click the name to go to that edit in its conversation.
+
+Bars in the margin mark lines that differ from the last commit. Click one to see what was there, and **Revert these lines** to put it back.
+
+Select lines and click **Ask**, or press `⌘I`, to put them in the agent's message. **Comment** keeps your words on them, and **Add to message** at the bottom sends all your comments together.
+
+The **Editor** card in Settings, **Chat**, sets how it looks and saves:
+
+- **Save by itself**: when you say so, which is how it starts, a second after you stop typing, or when you leave the file. Agents see your change once it's saved.
+- **Text size** and **Tab size**. A file's own indents win over the tab size, and the line under a file changes it for that file.
+- **Wrap long lines** and the **Minimap**, the small picture of the file at its right.
+
+The device needs a maxd that opens files. An older one says to update it. A file larger than 8 MB doesn't open here. The phone has no editor.
 
 ## Let an agent show you things
 

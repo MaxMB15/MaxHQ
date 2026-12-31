@@ -1754,5 +1754,19 @@
 	"Add a command": "Een opdracht toevoegen",
 	"Drafts of commit messages": "Concepten van commitberichten",
 	"Who writes when you click Draft in a commit or a pull request. The model in macOS is free and private. An account uses its smallest model and counts toward your plan. You always read the text before it's used.": "Wie er schrijft als je op Concept klikt bij een commit of een pull request. Het model in macOS is gratis en privé. Een account gebruikt zijn kleinste model en telt mee voor je abonnement. Je leest de tekst altijd voordat die wordt gebruikt.",
-	"It can run more than this shows. Read {{file}} before you add it.": "Dit kan meer uitvoeren dan hier staat. Lees {{file}} voordat je het toevoegt."
+	"It can run more than this shows. Read {{file}} before you add it.": "Dit kan meer uitvoeren dan hier staat. Lees {{file}} voordat je het toevoegt.",
+	"Save by itself": "Vanzelf opslaan",
+	"When a file you change here saves. Until it does, its tab has a dot, and the agents don't see your change.": "Wanneer een bestand dat je hier wijzigt, wordt opgeslagen. Tot die tijd heeft het tabblad een stip en zien de agents je wijziging niet.",
+	"When I say so": "Als ik het zeg",
+	"A second after I stop typing": "Een seconde nadat ik stop met typen",
+	"When I leave the file": "Als ik het bestand verlaat",
+	"Text size": "Tekstgrootte",
+	"How large the text of a file is, in pixels.": "Hoe groot de tekst van een bestand is, in pixels.",
+	"Tab size": "Tabgrootte",
+	"How many spaces wide a tab is, in a file whose own lines don't say. The line under a file changes it for that file.": "Hoeveel spaties breed een tab is, in een bestand waarvan de regels dat niet zeggen. De regel onder een bestand wijzigt het voor dat bestand.",
+	"Wrap long lines": "Lange regels afbreken",
+	"Shows a long line over several, in place of scrolling sideways.": "Toont een lange regel over meerdere regels, zodat je niet opzij hoeft te scrollen.",
+	"Minimap": "Minimap",
+	"A small picture of the whole file at its right, to scroll by.": "Een klein beeld van het hele bestand rechts ernaast, om mee te scrollen.",
+	"Auto-save, font, code, files": "Automatisch opslaan, lettertype, code, bestanden"
 }

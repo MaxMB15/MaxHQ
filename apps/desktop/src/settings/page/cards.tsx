@@ -67,8 +67,10 @@ import { FULL_DISK_ACCESS_TERMS, FullDiskAccessSection } from "../full-disk-acce
 import {
 	COMPOSER_TERMS,
 	ComposerSettings,
+	EDITOR_TERMS,
 	OPEN_IN_TERMS,
 	OpenInSettings,
+	OwnEditorSettings,
 } from "../editor-settings";
 import { GITHUB_LOGIN_TERMS } from "../github-login";
 import { GITLAB_LOGIN_TERMS } from "../gitlab-login";
@@ -203,6 +205,13 @@ export const PAGE: readonly PageEntry[] = [
 		scope: "mac",
 		terms: OPEN_IN_TERMS,
 		Body: OpenInSettings,
+	},
+	{
+		card: "file-editor",
+		title: "Editor",
+		scope: "mac",
+		terms: EDITOR_TERMS,
+		Body: OwnEditorSettings,
 	},
 	{
 		card: "above-conversation",
@@ -395,6 +404,7 @@ export const ALSO: Partial<Record<PageCard | DeviceCardId | OwnView["kind"], str
 	tour: "Tutorial, onboarding, getting started, hints",
 	keyboard: "Hotkeys, key bindings",
 	"open-in": "VS Code, Cursor, editor",
+	"file-editor": "Auto-save, font, code, files",
 	notifications: "Alerts, sounds, banners",
 	accounts: "Sign in, sign out, credentials, API key",
 	"full-disk-access": "Privacy, folders",

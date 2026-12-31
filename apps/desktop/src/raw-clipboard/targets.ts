@@ -116,6 +116,12 @@ export const selectionTarget = (doc: Document = document): RawTarget => ({
  */
 export const rawTargetAt = (at: Element | null): RawTarget | null => {
 	if (at && inTerminal(at)) return null;
+	// The code editor types into a field of its own that holds only a part
+	// of what's selected.
+	if (at?.classList.contains("inputarea")) {
+		const box = rawBoxAround(at);
+		if (box) return box;
+	}
 	if (isTextField(at)) return fieldTarget(at);
 	return rawBoxAround(at) ?? selectionTarget(at?.ownerDocument ?? document);
 };

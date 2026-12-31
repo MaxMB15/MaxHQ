@@ -29,7 +29,8 @@ import { keepVisualPage, visualPage } from "@/visuals/tab-pages";
 
 import { type ClosedPane, watchClosing } from "./closed";
 import { focusPane } from "./commands";
-import { type PaneParams, paneId, paneParams } from "./pane-id";
+import { type EditorTabOptions, openEditorTab } from "./editor-tabs";
+import { type EditorParams, type PaneParams, paneId, paneParams } from "./pane-id";
 import { hasRoom, splitOf } from "./room";
 import { clearLayout, loadLayout, saveLayout } from "./storage";
 
@@ -42,6 +43,9 @@ export const NOTE_PANE = "note";
 
 /** The component every file pane and its tab render with. */
 export const FILE_PANE = "file";
+
+/** The component every editor's pane and its tab render with. */
+export const EDITOR_PANE = "editor";
 
 /** The component every Changes pane and its tab render with. */
 export const CHANGES_PANE = "changes";
@@ -57,6 +61,7 @@ const COMPONENT = {
 	workflow: WORKFLOW_PANE,
 	note: NOTE_PANE,
 	file: FILE_PANE,
+	editor: EDITOR_PANE,
 	changes: CHANGES_PANE,
 	visual: VISUAL_PANE,
 	terminal: TERMINAL_PANE,
@@ -100,6 +105,11 @@ export type Panes = {
 	readonly openNote: (project: ProjectId, note: NoteId, options?: OpenOptions) => void;
 	/** Focuses the pane that shows a file from the agent's device, or opens one. */
 	readonly openFile: (agent: AgentId, path: string, options?: FileOpenOptions) => void;
+	/** Shows a file of a checkout in the editor, in the tab editor-tabs.ts picks. */
+	readonly openEditor: (
+		file: Pick<EditorParams, "at" | "path"> & Partial<Pick<EditorParams, "look">>,
+		options?: EditorTabOptions
+	) => void;
 	/** Focuses the pane that shows what changed in the agent's checkout, or opens one. */
 	readonly openChanges: (agent: AgentId, options?: OpenOptions) => void;
 	/** Focuses the pane that shows this visual, or opens one. */
@@ -121,7 +131,7 @@ export type Panes = {
 // Where a new pane goes: a tab in the focused group, or a new group to its
 // right. A floating group takes no neighbors, so a split from one lands at
 // the right of the grid instead. Without room for another pane it's a tab.
-const placeFor = (api: DockviewApi, split: boolean): AddPanelPositionOptions | undefined => {
+export const placeFor = (api: DockviewApi, split: boolean): AddPanelPositionOptions | undefined => {
 	const group = api.activeGroup;
 	if (!group) return undefined;
 	if (!split) return { referenceGroup: group, direction: "within" };
@@ -133,7 +143,8 @@ const placeFor = (api: DockviewApi, split: boolean): AddPanelPositionOptions | u
 	return beside ? { referenceGroup: beside, direction: "right" } : { direction: "right" };
 };
 
-const paneFor = (params: PaneParams, title: string) => ({
+/** What dockview is given for a pane. */
+export const paneFor = (params: PaneParams, title: string) => ({
 	id: paneId(params),
 	component: COMPONENT[params.kind],
 	tabComponent: COMPONENT[params.kind],
@@ -265,7 +276,7 @@ export const createPanes = (
 	exists: (params: PaneParams) => boolean = () => true
 ): Panes => {
 	let current: DockviewApi | null = null;
-	let pending: { params: PaneParams; options: OpenOptions } | null = null;
+	let pending: ((api: DockviewApi) => void) | null = null;
 	const listeners = new Set<(api: DockviewApi | null) => void>();
 	const changed = () => {
 		for (const listener of [...listeners]) listener(current);
@@ -283,10 +294,13 @@ export const createPanes = (
 		}
 		return api.getGroup(at) ? at : undefined;
 	};
-	const open = (params: PaneParams, options: OpenOptions = {}) => {
-		if (current) show(current, params, title(params), options);
-		else pending = { params, options };
+	// Runs once an instance is here, and only the last of what waits for one.
+	const run = (what: (api: DockviewApi) => void) => {
+		if (current) what(current);
+		else pending = what;
 	};
+	const open = (params: PaneParams, options: OpenOptions = {}) =>
+		run((api) => show(api, params, title(params), options));
 
 	return {
 		attach: (api) => {
@@ -295,11 +309,9 @@ export const createPanes = (
 				closed.push(pane);
 				if (closed.length > KEPT_CLOSED) closed.shift();
 			});
-			if (pending) {
-				const { params, options } = pending;
-				pending = null;
-				show(api, params, title(params), options);
-			}
+			const waited = pending;
+			pending = null;
+			waited?.(api);
 			changed();
 			return () => {
 				stopWatching();
@@ -315,6 +327,15 @@ export const createPanes = (
 			revealLine(agent, path, line);
 			open({ kind: "file", agent, path }, options);
 		},
+		openEditor: ({ at, path, look = "text" }, options = {}) =>
+			run((api) =>
+				openEditorTab(
+					api,
+					{ kind: "editor", at, path, look, copy: 0 },
+					title({ kind: "editor", at, path, look, copy: 0 }),
+					options
+				)
+			),
 		openChanges: (agent, options) => open({ kind: "changes", agent }, options),
 		openVisual: (visual, options) =>
 			open({ kind: "visual", key: keepVisualPage(visual), title: visual.title }, options),
@@ -379,7 +400,7 @@ export const panesOf = (services: Services): Panes => {
 					);
 				if (params.kind === "note")
 					return noteSummary(view(), params.project, params.note)?.title ?? t("Note");
-				if (params.kind === "file") return nameOf(params.path);
+				if (params.kind === "file" || params.kind === "editor") return nameOf(params.path);
 				if (params.kind === "changes")
 					return changesTitle(view().tables.agent.get(params.agent)?.title);
 				if (params.kind === "visual") return params.title || t("Visual");
@@ -395,6 +416,10 @@ export const panesOf = (services: Services): Panes => {
 					const note = noteSummary(view(), params.project, params.note);
 					return note !== undefined && !note.deleted;
 				}
+				if (params.kind === "editor")
+					return params.at.kind === "agent"
+						? view().tables.agent.has(params.at.agent)
+						: view().tables.workspace.has(params.at.workspace);
 				if (params.kind === "file" || params.kind === "changes")
 					return view().tables.agent.has(params.agent);
 				if (params.kind === "visual") return pageKept(params);

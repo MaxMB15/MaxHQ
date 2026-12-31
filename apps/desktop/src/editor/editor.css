@@ -1,0 +1,78 @@
+/* SPDX-License-Identifier: MIT */
+/* Copyright (c) 2026 Max Boksem */
+
+/* What the app adds to Monaco, which comes with the editor's code. Its
+   colors are in theme.ts. */
+
+.monaco-editor,
+.monaco-diff-editor {
+	/* The app draws its own focus, on the tab and the cursor. */
+	outline: none !important;
+	--monaco-font: var(--font-sans);
+}
+
+/* An agent's lines as they come in, which fade over the time taken-in.ts keeps them. */
+.editor-taken-in {
+	background: var(--pill-agent-border);
+	animation: editor-fade 2s ease-out forwards;
+}
+
+/* Where lines went. */
+.editor-gone-here {
+	box-shadow: inset 0 2px 0 var(--diff-removed);
+	animation: editor-fade 2s ease-out forwards;
+}
+
+@keyframes editor-fade {
+	to {
+		background: transparent;
+		box-shadow: none;
+	}
+}
+
+/* The margin's bars for lines that differ from the last commit. They're
+   wider to press than they look. */
+.monaco-editor .editor-line-added,
+.monaco-editor .editor-line-changed,
+.monaco-editor .editor-line-removed {
+	width: 10px !important;
+	margin-left: 2px;
+	cursor: pointer;
+}
+
+.monaco-editor .editor-line-added::before,
+.monaco-editor .editor-line-changed::before,
+.monaco-editor .editor-line-removed::before {
+	position: absolute;
+	inset: 0 auto 0 0;
+	width: 3px;
+	content: "";
+	background: var(--diff-added);
+	transition: width 80ms;
+}
+
+.monaco-editor .editor-line-changed::before {
+	background: var(--primary);
+}
+
+.monaco-editor .editor-line-added:hover::before,
+.monaco-editor .editor-line-changed:hover::before {
+	width: 6px;
+}
+
+/* Lines that went have no place of their own, so a mark points between two. */
+.monaco-editor .editor-line-removed::before {
+	inset: -4px auto auto 0;
+	width: 0;
+	height: 0;
+	background: none;
+	border-block: 4px solid transparent;
+	border-left: 6px solid var(--diff-removed);
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.editor-taken-in,
+	.editor-gone-here {
+		animation: none;
+	}
+}

@@ -243,6 +243,7 @@ const AgentItems = ({
 			{workspace ? (
 				<OpenInItem
 					workspace={workspace.id}
+					agent={found.id}
 					onAsk={onAsk}
 					onFail={(text) => showFailure(noticesOf(services), text)}
 				/>

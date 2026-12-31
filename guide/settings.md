@@ -77,9 +77,9 @@ The Sidebar card, under Chat, sets how the sidebar lists agents: whether busy ag
 ## Composer, Open in and the conversation: spelling, editor, port prompts and edited files
 
 <!-- id: settings/editor -->
-<!-- covers: settings/composer settings/open-in settings/above-conversation settings/in-conversation -->
+<!-- covers: settings/composer settings/open-in settings/file-editor settings/above-conversation settings/in-conversation -->
 
-Four cards under Chat set how you type to agents, where files open, and what shows above an agent's conversation and in it. They're kept on this computer.
+Five cards under Chat set how you type to agents, where files open, how MaxHQ's own editor works, and what shows above an agent's conversation and in it. They're kept on this computer.
 
 - Composer, Typing, Check spelling: underlines misspelled words in the composer and in notes, with guesses on a right click. Windows and Linux check one language at a time. When Linux has no dictionary for yours, the card says "Spell check has no dictionary for" it, with the package to install.
 - Correct spelling automatically: lets macOS fix words, curl quotes and expand text replacements as you type. It needs Check spelling. Off a Mac it's grayed out: "Only on macOS, where the system fixes words as you type."
@@ -87,7 +87,8 @@ Four cards under Chat set how you type to agents, where files open, and what sho
 - Wait before suggesting again: how long you stop typing before it suggests again, from 0.5 to 5 seconds.
 - Drafts of commit messages: who writes when you click Draft in a commit or a pull request. **Ask the first time** is the start. The model in macOS is free and private, the agent's own account uses its smallest model and counts toward your plan, and a model server you set up can write too. See [Commit, push and open a PR](agents-composer.md#commit-push-and-open-a-pr).
 - While an agent works, Enter: Queue waits until the agent finishes, then sends. Steer sends at once, and the agent reads it between steps. `⌘⏎` does the other one.
-- Open in, Editor, Default editor: the editor the Open in button and the buttons on file rows use. Pick Last used, Cursor, VS Code or None. Last used is the one you opened last. None hides those buttons. An editor your computer doesn't have says "not found".
+- Open in, Editor, Default editor: the editor the Open in button and the buttons on file rows use. Pick Last used, MaxHQ, Cursor, VS Code or None. Last used is the one you opened last, and MaxHQ before that. None hides those buttons. An editor your computer doesn't have says "not found".
+- Editor, Save by itself: when a file you change in MaxHQ's editor saves. When I say so is the start. Text size, Tab size, Wrap long lines and Minimap set how a file looks. See [Edit files in MaxHQ](agents-composer.md#edit-files-in-maxhq).
 - Above the conversation, Conversation, Port prompts: offers to forward or open a port an agent starts listening on, at the top of its view. Off, ports still show in each agent's header. See [Ports and forwards](ports.md).
 - In the conversation, Steps of a finished turn: Show all steps keeps every step where it is, which is how it starts. Fold steps folds a turn's tool calls and thinking into one line once it ends. Only the answer folds what the agent wrote on the way too. Each choice shows a small example. See [Agents and the composer](agents-composer.md).
 - In the conversation, Files a turn edited: at the end of a turn, shows how many files the agent's edit tools edited, with each file's diff. It's on by default. See [Agents and the composer](agents-composer.md).
