@@ -1287,6 +1287,8 @@ impl Driver for Scripted {
             Action::SetModel { .. } => "model",
             Action::SetEffort { .. } => "effort",
             Action::CancelQueued { .. } => "cancel",
+            Action::Send { .. } => "send",
+            Action::SetPermission { .. } => "mode",
             _ => "",
         };
         let refused = self.refuses(what);

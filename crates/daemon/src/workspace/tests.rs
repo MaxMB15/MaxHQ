@@ -187,6 +187,7 @@ fn agent(id: &str, workspace: WorkspaceId, activity: Activity) -> Entity {
         mcp: None,
         notify: None,
         takes_messages: false,
+        route: None,
     })
 }
 
@@ -1990,6 +1991,7 @@ async fn project_settings_are_saved_shown_and_reach_running_containers() {
         workflow_env_allowed: None,
         worktrees: Default::default(),
         save_large: false,
+        routing: None,
         commands: Vec::new(),
         notify: None,
     };
@@ -2455,6 +2457,7 @@ async fn a_project_s_memory_replaces_the_default_in_either_scheme() {
         workflow_env_allowed: None,
         worktrees: Default::default(),
         save_large: false,
+        routing: None,
         commands: Vec::new(),
         notify: None,
     };

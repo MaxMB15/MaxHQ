@@ -447,6 +447,48 @@ Each device sets the default per vendor under **Usage limits** on its **Agents**
 
 While an agent waits, the composer reads "Queue a message for when the limit resets".
 
+## Use up one subscription before another
+
+<!-- id: agents-composer/priority-list -->
+<!-- covers: settings/device/priority-list -->
+
+A priority list has agents use up one subscription first and go on with another after that, such as Codex first, then Claude. It's off, and nothing about it shows, until you turn it on.
+
+1. Open Settings, then **Devices**, pick the device, and on its **Agents** tab find **Priority list**.
+2. Click **Use up Codex Pro first**, or another of your plans. That turns the list on, with that plan at the top and your others below it.
+3. To change it, pick each step's **Model**, **Effort** and **When**, move steps up or down, or use **Add a step**.
+
+Turn **Use a priority list** off again and every agent stays on what it runs.
+
+Once it's on, a project can have a list of its own, on its page in Settings, and so can an agent: open its model picker and pick **Priority list…**. Both offer **Use up Codex Pro first** too. The nearest list counts, and **No list** leaves the project or the agent out.
+
+### What goes where
+
+- New agents start on the first step that has room, so with Codex first they run on Codex until its limit is reached, then on Claude. Agents that other agents start are told the same. A step further down that you pick for an agent yourself stays.
+- An agent you already run on Claude stays there. Moving it would hand its conversation over, which costs the work something. To move it anyway, pick **Go now** in its model picker, or give that agent the list itself.
+- When a limit cuts a turn off, the agent goes on with the next step at once. With every step used up, it waits for the first one that has room again, and goes on there. Turn **Continue after the limit** off for an agent and it waits for you instead.
+- What an agent left running, such as a dev server, never ends with a move: the agent waits for it, unless you pick **Go now**. An agent in Plan mode never goes to Codex, which has no plans.
+- An agent that left a step goes back once it has room again, with your next message. That also needs nothing it started to be running, some time on the step it's on, and enough room on the higher one. **Stay at least**, **Room to go back** and **Moves a day** set how much.
+- What costs money by use, such as OpenRouter or a sign-in with an API key, is never in a list MaxHQ suggests, and neither is a sign-in that doesn't say what it costs. You can add it with **Add a step**, and the list says when it costs money.
+- Set a step's **When** to **Only what would go unused** and new agents go there only while less of its week is used than has gone by.
+- **Leave some of the week unused** has agents go on with the next step before a long limit is reached. With nothing else to go to, they use the rest.
+
+An agent never moves in the middle of a turn, and an idle one uses nothing. When nobody read an account's usage, that's never a reason to move. If a message can't go to the next step after all, it's back in the agent's queue. The dispatcher stays on the account you pick in its bar.
+
+Another model of the same account keeps the session. Another account, also of the same vendor, starts a session of its own and gets a summary of the conversation, up to about 16,000 tokens. Sub-agents run where their lead does.
+
+### See and steer it
+
+The conversation says each move and why, and when the agent goes back. The model picker says which step the agent is on, what it does next, or why it stays.
+
+- **Stay here** keeps the agent on what it runs. Picking a model yourself does that too.
+- **Follow the list again** ends that.
+- **Go now** moves it to the first step with room, once its turn ends.
+
+**Tell me when an agent moves**, in the list's settings, posts each move as an update.
+
+Each account is used by its vendor's own CLI, as you signed in to it on that device. Whether you may use more than one account of a vendor is up to its terms.
+
 ## Move an agent to another device
 
 <!-- id: agents-composer/move -->

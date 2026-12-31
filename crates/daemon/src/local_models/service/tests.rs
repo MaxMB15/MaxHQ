@@ -1001,6 +1001,7 @@ fn agent_on(account: AccountId, name: &str, activity: Activity, model: Option<&s
         mcp: None,
         notify: None,
         takes_messages: false,
+        route: None,
     }
 }
 

@@ -10,6 +10,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Instant;
 
+use maxhq_core::handoff;
 use maxhq_protocol::agents::{AgentOrigin, Moved};
 use maxhq_protocol::ids::{
     AccountId, AgentId, AttentionId, BootId, ClientId, IdempotencyKey, PhoneId, SessionId,
@@ -20,7 +21,7 @@ use maxhq_protocol::model::{
     Activity, Agent, ContextUsage, LoginKind, ModelChoice, PauseReason, PermissionMode, Vendor,
 };
 use maxhq_protocol::time::Timestamp;
-use maxhq_protocol::timeline::{ItemId, TimelineItem};
+use maxhq_protocol::timeline::{AttachmentKind, ItemId, TimelineItem};
 use maxhq_protocol::PROTOCOL_VERSION;
 use serde::{Deserialize, Serialize};
 use tokio::sync::mpsc::{self, error::TrySendError};
@@ -29,6 +30,7 @@ use super::holders::HoldWriter;
 use super::reads::Source;
 use super::recovery::{Restarts, Resumes};
 use super::rewind::Rewinds;
+use super::routing::Route;
 use super::vendors::one_process_per_agent;
 use crate::agents::AgentKey;
 use crate::drive::{acp, Action, ChildExit, Driver, Launch, Login, ServerLogin};
@@ -90,6 +92,11 @@ pub struct Held {
     /// CLI doesn't lose them.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub queued: Vec<TimelineItem>,
+    /// Which of `queued` were on their way to the CLI, so a restart sends
+    /// only the ones that didn't get there. A `maxd` from before this sends
+    /// them all again.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub going: Vec<Going>,
     /// The title you gave a Claude or Cursor agent. It stands over the one
     /// its CLI takes from the first message. Codex keeps a thread's name
     /// itself.
@@ -191,6 +198,21 @@ pub struct Held {
     /// to end. The messages you send it wait behind it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub switch: Option<super::queued_switch::Switch>,
+    /// How it stands on its priority list.
+    #[serde(default, skip_serializing_if = "Route::is_default")]
+    pub route: Route,
+}
+
+/// A message that left an agent's queue, until its CLI is known to have it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Going {
+    /// The message, by its ID in the queue.
+    pub item: ItemId,
+    /// The action that sends it. What the CLI shows of the message is named
+    /// after it.
+    pub key: IdempotencyKey,
+    /// When it was sent.
+    pub at: Timestamp,
 }
 
 /// A task's run that waits to start the agent's fresh session.
@@ -216,6 +238,22 @@ pub struct Native {
     pub seen: ItemId,
     /// How full its context was when the agent left.
     pub context: Option<ContextUsage>,
+}
+
+impl Native {
+    /// Whether the session takes what happened since in front of `text` and
+    /// its attachments, with some room to go on in.
+    pub(super) fn has_room(&self, text: &str, attachments: &[AttachmentKind]) -> bool {
+        handoff::has_room(text, attachments, held_already(self.context))
+    }
+}
+
+/// What a session holds already, as a handoff reads it.
+pub(super) fn held_already(context: Option<ContextUsage>) -> handoff::Usage {
+    context.map_or_else(handoff::Usage::default, |context| handoff::Usage {
+        used: context.used_tokens.into(),
+        window: Some(context.window_tokens.into()).filter(|window| *window > 0),
+    })
 }
 
 /// The conversation an agent's next message carries to the vendor it
@@ -261,6 +299,7 @@ impl Held {
             branch: info.branch,
             resume_after: None,
             queued: Vec::new(),
+            going: Vec::new(),
             title: None,
             origin: info.origin,
             tools_key: None,
@@ -284,6 +323,7 @@ impl Held {
             rewinds: Rewinds::default(),
             arrived: None,
             switch: None,
+            route: info.route,
         }
     }
 
@@ -457,6 +497,9 @@ pub struct Hold {
     pub writer: Option<Arc<dyn HoldWriter>>,
     /// The newest line read.
     pub last_seq: u64,
+    /// The newest line the holder had when it was last connected to, so
+    /// what came before is in once that's read.
+    pub replays_to: u64,
     /// After a restart that reads the open turn again: the newest line
     /// the previous run read, which reading goes on from instead when the
     /// holder no longer has the turn's first line.
@@ -543,6 +586,15 @@ pub struct Waiting {
 }
 
 impl Hold {
+    /// Whether the CLI is there and everything it said before the last
+    /// connection is read.
+    pub fn caught_up(&self) -> bool {
+        self.writer.is_some()
+            && self.reaching.is_none()
+            && !self.stopping
+            && self.last_seq >= self.replays_to
+    }
+
     /// A holder not connected yet.
     pub fn new(record: HoldRecord, driver: Box<dyn Driver>) -> Self {
         Self {
@@ -551,6 +603,7 @@ impl Hold {
             generation: 0,
             writer: None,
             last_seq: 0,
+            replays_to: 0,
             read_before: None,
             pid: None,
             wake_at: None,
@@ -687,6 +740,8 @@ pub struct StartInfo {
     pub asked_title: Option<String>,
     /// Who started it with the agent tools, if one did.
     pub origin: Option<AgentOrigin>,
+    /// How its priority list has it start.
+    pub route: Route,
 }
 
 /// An action the manager sent on its own, with what to do once it ends.
@@ -694,6 +749,9 @@ pub struct StartInfo {
 pub enum Internal {
     /// Nothing more.
     Plain,
+    /// A message that waited in an agent's queue. It's back there when it
+    /// doesn't go.
+    Queued,
     /// The continue message for this agent, which it no longer owes once
     /// sent.
     Owed(AgentId),

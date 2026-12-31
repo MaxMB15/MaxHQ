@@ -113,6 +113,7 @@ import type {
 	SourceKind,
 	SourceTrust,
 	SshIncludeState,
+	RouteStep,
 	SwitchAsk,
 	Task,
 	TakeOverMode,
@@ -788,6 +789,15 @@ export type DataSource = HelperCalls & {
 		device: DeviceId,
 		project: ProjectId,
 		level: NotifyLevel | null
+	) => Promise<ActionResult>;
+	/**
+	 * The priority list the project's agents on a device go by: empty for
+	 * none, or null for the device's. `setProjectSettings` leaves it as it is.
+	 */
+	readonly setProjectRouting: (
+		device: DeviceId,
+		project: ProjectId,
+		steps: readonly RouteStep[] | null
 	) => Promise<ActionResult>;
 	/** What the files a device saved around its agents' turns take, as `saved_files`. */
 	readonly readSavedFiles: (device: DeviceId) => Promise<ActionResult>;

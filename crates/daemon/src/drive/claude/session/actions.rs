@@ -199,7 +199,7 @@ impl ClaudeSession {
                     fx.results.push((key, outcome));
                     return;
                 }
-                self.send(&text, refs, &attachments, mode, fx);
+                self.send(key, &text, refs, &attachments, mode, fx);
                 fx.results.push((key, ActionOutcome::Done));
             }
             Action::CancelQueued { agent, item, .. } => {
@@ -293,6 +293,7 @@ impl ClaudeSession {
     /// instead.
     fn send(
         &mut self,
+        key: IdempotencyKey,
         said: &str,
         refs: Vec<InlineRef>,
         staged: &[Staged],
@@ -300,7 +301,8 @@ impl ClaudeSession {
         fx: &mut Effects,
     ) {
         let at = self.now();
-        let uuid = Uuid::now_v7().to_string();
+        // The action's own, so a restarted `maxd` finds it on the timeline.
+        let uuid = key.0.to_string();
         let here = self.place.host == PlaceHost::Local;
         let content = attach::content(said, &refs, staged, self.lead(), here);
         let hold = self.holds(mode);

@@ -9,7 +9,7 @@ import type { Account, AccountId, Agent, QueuedSwitch, SwitchAsk } from "../bind
 import { turnRuns } from "../agent-view/switching";
 
 /** The parts of an agent a switch changes. */
-type Switched = Pick<Agent, "queued_switch" | "model" | "effort" | "account" | "vendor">;
+type Switched = Pick<Agent, "queued_switch" | "model" | "effort" | "account" | "vendor" | "route">;
 
 const NOTHING: QueuedSwitch = { stage: { stage: "turn" } };
 
@@ -26,7 +26,32 @@ const made = (
 		effort: queued.effort ?? agent.effort ?? null,
 		account: to?.id ?? agent.account,
 		vendor: to?.vendor ?? agent.vendor,
+		route: agent.route ?? null,
 	};
+};
+
+/** `agent` once you asked something of its priority list. */
+const routed = (
+	agent: Agent,
+	ask: Extract<SwitchAsk, { ask: "stay" | "follow" }>,
+	account: (id: AccountId) => Account | undefined
+): Switched => {
+	const { route } = agent;
+	const kept: Switched = { ...agent, queued_switch: null };
+	if (!route) return kept;
+	if (ask.ask === "stay") return { ...kept, route: { ...route, stays: true, next: null } };
+	const to = ask.now ? (route.next?.step ?? 0) : (route.step ?? 0);
+	const step = route.steps[to];
+	const next = { ...route, stays: false, step: to, next: null, held: null };
+	if (!ask.now || !step) return { ...kept, route: { ...route, stays: false } };
+	const queued: QueuedSwitch = {
+		stage: { stage: "turn" },
+		model: step.model ?? "",
+		account: step.account === agent.account ? null : step.account,
+	};
+	return turnRuns(agent)
+		? { ...kept, queued_switch: queued }
+		: { ...made(agent, queued, account), route: next };
 };
 
 /** `agent` after `ask`, with `account` to look up what a pick names. */
@@ -41,10 +66,12 @@ export const mockSwitched = (
 		effort: agent.effort ?? null,
 		account: agent.account,
 		vendor: agent.vendor,
+		route: agent.route ?? null,
 	};
 	const queued = agent.queued_switch ?? NOTHING;
 	if (ask.ask === "cancel") return kept;
 	if (ask.ask === "now") return made(agent, queued, account);
+	if (ask.ask !== "queue") return routed(agent, ask, account);
 	const { change } = ask;
 	const next: QueuedSwitch = { ...queued, stage: { stage: "turn" } };
 	if (change.change === "restart") next.restart = change.on;

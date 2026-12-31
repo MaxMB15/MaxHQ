@@ -927,6 +927,7 @@ impl ClaudeSession {
             mcp: self.mcp.shown(),
             notify: None,
             takes_messages: false,
+            route: None,
         }
     }
 

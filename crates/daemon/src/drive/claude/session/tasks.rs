@@ -366,6 +366,7 @@ impl ClaudeSession {
             mcp: None,
             notify: None,
             takes_messages: self.direct.reaches(sub.agent),
+            route: None,
         }
     }
 }

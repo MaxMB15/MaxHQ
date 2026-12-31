@@ -12,6 +12,7 @@
 import type { AttachmentId, TimelineItem } from "../bindings";
 import type { ToolNames } from "../agent-view/agent-tools";
 import { forkLine, rewindLine, handoffKinds, handoffLine } from "../agent-view/format";
+import { routedLine } from "../agent-view/route";
 import { inlineCode, toolLines } from "../agent-view/tool-line";
 import { fileNameText } from "../lib/file-name";
 import { excerptIds } from "../pills/draft";
@@ -155,6 +156,10 @@ export const conversationMarkdown = (
 				flushSteps();
 				blocks.push(`*${handoffLine(item)}*`);
 				if (item.status !== "canceled") vendor = handoffKinds(item).to;
+				break;
+			case "routed":
+				flushSteps();
+				blocks.push(`*${routedLine(item)}*`);
 				break;
 			case "new_session":
 				flushSteps();

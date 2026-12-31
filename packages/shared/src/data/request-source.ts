@@ -405,6 +405,13 @@ export const requestCalls = (ask: Ask): Omit<DataSource, PlatformCalls> => ({
 	findProjectCommands: (device, path) => ask({ kind: "find_project_commands", device, path }),
 	setProjectNotify: (device, project, level) =>
 		ask({ kind: "set_project_notify", device, project, level }),
+	setProjectRouting: (device, project, steps) =>
+		ask({
+			kind: "set_project_routing",
+			device,
+			project,
+			steps: steps === null ? null : [...steps],
+		}),
 	readSavedFiles: (device) => ask({ kind: "read_saved_files", device }),
 	deleteSavedFiles: (device) => ask({ kind: "delete_saved_files", device }),
 	setProjectHidden: (project, hidden) => ask({ kind: "set_project_hidden", project, hidden }),

@@ -10,6 +10,7 @@ import { t } from "../i18n";
 
 import type { AttentionId, FileEdit, ItemId, TimelineItem } from "../bindings";
 import { artifactLine } from "../agent-view/artifact-line";
+import { routedLine } from "../agent-view/route";
 import { artifactWords } from "../agent-view/tool-line";
 import {
 	forkLine,
@@ -111,6 +112,8 @@ export const outputLine = (item: TimelineItem): Omit<OutputLine, "id"> | null =>
 			return { speaker: "note", text: t("Interrupted") };
 		case "handoff":
 			return { speaker: "note", text: handoffLine(item) };
+		case "routed":
+			return { speaker: "note", text: routedLine(item) };
 		case "new_session":
 			return { speaker: "note", text: newSessionLine() };
 		case "fork":

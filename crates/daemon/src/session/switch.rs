@@ -20,10 +20,12 @@ use maxhq_protocol::timeline::{ItemBody, ItemId, ItemStatus, TimelineEvent, Time
 use tracing::warn;
 use uuid::Uuid;
 
-use super::held::{internal_key, Handoff, Internal, Native, Server, ServerKey, Target, Written};
+use super::held::{
+    held_already, internal_key, Handoff, Internal, Native, Server, ServerKey, Target, Written,
+};
 use super::requests::{guest_folder, STOPPING, UNREACHABLE};
 use super::vendors::one_process_per_agent;
-use super::{refused, Manager};
+use super::{is_queued, refused, Manager};
 use crate::drive::{Action, ActionKey, Effects, Login};
 use crate::skills::deliver;
 
@@ -160,10 +162,17 @@ impl Manager {
     /// Stops the agent's session the way a provider switch does,
     /// keeping where it was so a move back takes it up again.
     fn leave(&mut self, lead: AgentId) {
-        let last = self
-            .timelines
-            .get(&lead)
-            .and_then(|timeline| timeline.items().next_back())
+        // A message that didn't reach the session may go to the next one
+        // under another ID, so it isn't what this one saw last. One that
+        // heard nothing isn't worth going back to.
+        let last = (self.timelines.get(&lead))
+            .filter(|timeline| !handoff::starts_clean(timeline.items()))
+            .and_then(|timeline| {
+                timeline
+                    .items()
+                    .rev()
+                    .find(|item| !handoff::is_unsent(item))
+            })
             .map(|item| item.id.clone());
         let codex_session = self
             .held
@@ -188,9 +197,11 @@ impl Manager {
                 context: held.agent.context,
             });
         }
+        held.unstarted = false;
         if let Some(session) = held.session.take() {
             self.leave_holder(session);
         }
+        self.trust_fresh.remove(&lead);
         if let Some(server) = codex_session {
             let key = internal_key();
             self.internal.insert(key, Internal::Plain);
@@ -239,12 +250,17 @@ impl Manager {
     /// Makes the agent `to`'s, with the marker where it moved and the
     /// handoff its next message carries.
     fn arrive(&mut self, lead: AgentId, to: &Account, config_dir: PathBuf, model: String) {
+        // What moved it along its priority list stands before the marker.
+        if let Some(line) = self.moving_line(lead) {
+            self.route_line(lead, line);
+        }
         let now = self.clock.wall();
         // What you took it back from stays with the vendor it leaves.
         self.past_undo(lead);
         // A move starts a new run, which asks again before it uses notes
         // from a container.
         self.agent_tools.notes.remove(&lead);
+        let full = self.left_full(lead, to.id);
         let Some(held) = self.held.get_mut(&lead) else {
             return;
         };
@@ -256,7 +272,8 @@ impl Manager {
             .natives
             .iter()
             .position(|native| native.account == to.id)
-            .map(|at| held.natives.remove(at));
+            .map(|at| held.natives.remove(at))
+            .filter(|_| !full);
         let (vendor_session, since, context) = match native {
             Some(native) => (native.vendor_session, Some(native.seen), native.context),
             // A Claude session is named before it starts.
@@ -317,10 +334,42 @@ impl Manager {
         } else {
             // With nothing to carry the new session starts as it is when
             // the agent has no turns yet.
+            if let Some(held) = self.held.get_mut(&lead) {
+                held.unstarted = to.vendor == Vendor::Claude && since.is_none();
+            }
             self.settle_marker(lead, &marker, ItemStatus::Completed);
         }
         self.save(lead);
         self.publish(lead);
+        self.show_route(lead);
+    }
+
+    /// Whether the session `lead` left on `account` has too little room for
+    /// what happened since, in front of a message that waits. It then
+    /// starts a fresh one there, which gets the conversation as any other
+    /// account's does.
+    fn left_full(&self, lead: AgentId, account: AccountId) -> bool {
+        let native = self.held.get(&lead).and_then(|held| {
+            let there = |native: &&Native| native.account == account;
+            held.natives.iter().find(there)
+        });
+        let (Some(native), Some(timeline)) = (native, self.timelines.get(&lead)) else {
+            return false;
+        };
+        let items: Vec<TimelineItem> = timeline.items().map(Cow::into_owned).collect();
+        if !handoff::carries(carried(&items, Some(&native.seen)).0) {
+            return false;
+        }
+        let too_long = |item: &TimelineItem| match &item.body {
+            ItemBody::UserMessage {
+                text, attachments, ..
+            } => {
+                let kinds: Vec<_> = attachments.iter().map(|one| one.kind).collect();
+                !native.has_room(text, &kinds)
+            }
+            _ => false,
+        };
+        !native.has_room("", &[]) || timeline.kept().filter(|item| is_queued(item)).any(too_long)
     }
 
     /// `action` with the conversation in front of its message, when it's
@@ -377,14 +426,7 @@ impl Manager {
                 .unwrap_or_default();
             let (items, strategy) =
                 carried(before(&earlier, &pending.marker), pending.since.as_ref());
-            let usage = match (strategy, pending.context) {
-                (Strategy::Delta, Some(context)) => Usage {
-                    used: context.used_tokens.into(),
-                    window: Some(context.window_tokens.into()).filter(|window| *window > 0),
-                },
-                _ => Usage::default(),
-            };
-            let budget = handoff::budget(text, &kinds, usage);
+            let budget = handoff::budget(text, &kinds, held_already(pending.context));
             handoff::deliver(lead, items, strategy, budget)
         };
         let history = history.ok_or_else(|| handoff::TOO_LITTLE.to_owned())?;
@@ -393,11 +435,46 @@ impl Manager {
             *text = handoff::add(&note, text);
         }
         if let Some(held) = self.held.get_mut(&lead) {
-            held.handoff = None;
+            let handed = held.handoff.take();
+            held.route.handing(handed);
         }
         self.settle_marker(lead, &pending.marker, ItemStatus::Completed);
         self.save(lead);
         Ok(())
+    }
+
+    /// Has the next message to `lead` take the conversation along again,
+    /// after the one that did came back. Once the new session heard one of
+    /// yours it has the conversation.
+    pub(super) fn hand_again(&mut self, lead: AgentId) {
+        let Some(held) = self.held.get_mut(&lead) else {
+            return;
+        };
+        let Some(handed) = held.route.take_handed().filter(|_| held.handoff.is_none()) else {
+            return;
+        };
+        let went = |item: &TimelineItem| {
+            let user = matches!(item.body, ItemBody::UserMessage { .. });
+            user && !matches!(item.status, ItemStatus::Pending | ItemStatus::Failed)
+        };
+        let heard = self.timelines.get(&lead).is_some_and(|timeline| {
+            (timeline.items().rev())
+                .take_while(|item| item.id != handed.marker)
+                .any(|item| went(&item))
+        });
+        if heard {
+            return;
+        }
+        // Its session may have a file by now, and the CLI starts none under
+        // an ID that does.
+        if handed.since.is_none() && held.vendor() == Vendor::Claude {
+            held.vendor_session = Uuid::now_v7().to_string();
+            held.agent.vendor_session_id = None;
+        }
+        let marker = handed.marker.clone();
+        held.handoff = Some(handed);
+        self.settle_marker(lead, &marker, ItemStatus::Pending);
+        self.save(lead);
     }
 
     /// Ends the marker of a move with `status`.
@@ -409,7 +486,7 @@ impl Manager {
             .map(Cow::into_owned);
         if let Some(mut item) = item {
             item.status = status;
-            item.completed_at = Some(self.clock.wall());
+            item.completed_at = (status != ItemStatus::Pending).then(|| self.clock.wall());
             self.timeline_events(vec![(lead, TimelineEvent::Upsert { item })]);
         }
         self.keep_earlier(lead);

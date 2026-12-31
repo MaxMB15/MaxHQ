@@ -12,27 +12,38 @@
 //! go. One that fails says so on the timeline and keeps them waiting, until
 //! you try again, pick something else or take the switch back.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::time::{Duration, Instant};
 
+use maxhq_core::handoff;
 use maxhq_protocol::ids::{AccountId, AgentId, IdempotencyKey, SessionId};
 use maxhq_protocol::message::{ActionOutcome, SendMode};
 use maxhq_protocol::model::{Activity, ModelChoice};
-use maxhq_protocol::state::{Entity, EntityKey};
+use maxhq_protocol::routing::RouteStep;
+use maxhq_protocol::state::{Entity, EntityKey, Seq};
 use maxhq_protocol::switching::{QueuedSwitch, SwitchAsk, SwitchChange, SwitchStage};
-use maxhq_protocol::timeline::{ItemId, TimelineEvent, TimelineItem};
+use maxhq_protocol::time::Timestamp;
+use maxhq_protocol::timeline::{
+    Delivery, ItemBody, ItemId, ItemStatus, TimelineEvent, TimelineItem,
+};
 use serde::{Deserialize, Serialize};
 use tracing::{info, warn};
 use uuid::Uuid;
 
-use super::held::{internal_key, is_busy, After, Internal, Target, Written};
+use super::held::{internal_key, is_busy, After, Going, Hold, Internal, Target, Written};
 use super::recovery::switched_message;
 use super::requests::{Ask, MOVING, OUTSIDE};
+use super::routing::{Line, Routed};
 use super::vendors::{takes_effort, takes_model_mid_turn};
 use super::{is_queued, refused, Manager};
 use crate::drive::{Action, ActionKey, Message};
 
 /// What the ID of a message starts with that waits for a switch.
 const FOR_SWITCH: &str = "maxhq-switch-";
+
+/// How long after a restart an idle CLI has to show a message it may have,
+/// before that counts as never having got there.
+const SETTLE_AFTER: Duration = Duration::from_secs(5);
 
 /// The refusal for a sub-agent, which has no switch of its own.
 const SUB_AGENT: &str = "A sub-agent runs on what the agent that started it does.";
@@ -57,6 +68,9 @@ pub struct Switch {
     go_on: Option<String>,
     /// Why it failed, until you do something about it.
     failed: Option<String>,
+    /// Set when the agent's priority list asked for it rather than you.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    route: Option<Routed>,
 }
 
 /// A model picked for later.
@@ -122,6 +136,35 @@ pub(super) struct Switches {
     making: HashMap<IdempotencyKey, (AgentId, After)>,
     /// The messages being taken back.
     pulls: Vec<Pull>,
+    /// The messages that left an agent's queue and are on their way to its
+    /// CLI. You were told they're done, so one that doesn't go is back in
+    /// the queue.
+    sent: HashMap<IdempotencyKey, Sent>,
+    /// The messages that were on their way when the previous run of `maxd`
+    /// stopped. They're in the queue, and wait there until it shows whether
+    /// their CLI has them.
+    unsettled: HashMap<AgentId, Unsettled>,
+}
+
+/// A message on its way from an agent's queue to its CLI.
+struct Sent {
+    lead: AgentId,
+    item: TimelineItem,
+    /// When it left the queue.
+    at: Timestamp,
+}
+
+/// An agent's messages that may be with its CLI already.
+#[derive(Default)]
+struct Unsettled {
+    marks: Vec<Going>,
+    /// What the timeline shows of the ones that got there. Each stands for
+    /// one message, so the same words sent twice are two.
+    shown: HashSet<ItemId>,
+    /// The timeline as it was last looked through.
+    looked: Option<Seq>,
+    /// When a message the CLI doesn't show counts as one it never got.
+    until: Option<Instant>,
 }
 
 impl Switches {
@@ -130,6 +173,65 @@ impl Switches {
         self.leads.remove(&lead);
         self.making.retain(|_, (agent, _)| *agent != lead);
         self.pulls.retain(|pull| pull.lead != lead);
+        self.sent.retain(|_, sent| sent.lead != lead);
+        self.unsettled.remove(&lead);
+    }
+
+    /// Keeps a message that leaves its agent's queue at `at`, until it
+    /// went. It's MaxHQ's own from here on, whatever CLI had it before.
+    pub(super) fn sending(
+        &mut self,
+        key: IdempotencyKey,
+        lead: AgentId,
+        item: &TimelineItem,
+        at: Timestamp,
+    ) {
+        let item = TimelineItem {
+            id: ItemId(format!("{FOR_SWITCH}{}", Uuid::now_v7())),
+            ..item.clone()
+        };
+        self.sent.insert(key, Sent { lead, item, at });
+    }
+
+    /// The messages of `lead` that left its queue and didn't go yet, oldest
+    /// first, with the marks of every one its CLI may have.
+    pub(super) fn on_their_way(&self, lead: AgentId) -> (Vec<TimelineItem>, Vec<Going>) {
+        let mut sent: Vec<(&IdempotencyKey, &Sent)> = (self.sent.iter())
+            .filter(|(_, sent)| sent.lead == lead)
+            .collect();
+        sent.sort_by_key(|(_, sent)| (sent.item.started_at, sent.item.ordinal));
+        let mark = |(key, sent): &(&IdempotencyKey, &Sent)| Going {
+            item: sent.item.id.clone(),
+            key: **key,
+            at: sent.at,
+        };
+        let mut marks: Vec<Going> = sent.iter().map(mark).collect();
+        if let Some(unsettled) = self.unsettled.get(&lead) {
+            marks.extend_from_slice(&unsettled.marks);
+        }
+        let items = sent.into_iter().map(|(_, sent)| sent.item.clone());
+        (items.collect(), marks)
+    }
+
+    /// Takes up what was on its way when the previous run stopped.
+    pub(super) fn restore_going(&mut self, lead: AgentId, marks: Vec<Going>) {
+        let unsettled = Unsettled {
+            marks,
+            ..Unsettled::default()
+        };
+        self.unsettled.insert(lead, unsettled);
+    }
+
+    /// Whether a queued message may be with the agent's CLI already, so it
+    /// isn't sent yet.
+    pub(super) fn may_be_there(&self, lead: AgentId, item: &ItemId) -> bool {
+        (self.unsettled.get(&lead))
+            .is_some_and(|unsettled| unsettled.marks.iter().any(|mark| mark.item == *item))
+    }
+
+    /// When the next message counts as one its CLI never got.
+    pub(super) fn going_deadline(&self) -> Option<Instant> {
+        self.unsettled.values().filter_map(|one| one.until).min()
     }
 
     fn is_making(&self, lead: AgentId) -> bool {
@@ -140,6 +242,29 @@ impl Switches {
         self.pulls
             .iter()
             .any(|pull| pull.lead == lead && pull.key.is_some())
+    }
+}
+
+impl Going {
+    /// Whether `item` is this message as its CLI shows it, `waits` being the
+    /// message in the queue. Claude Code and Codex name it after the key it
+    /// went with. For one that doesn't, it's the words, sent since.
+    fn is_shown_by(&self, item: &TimelineItem, waits: &TimelineItem) -> bool {
+        let ItemBody::UserMessage { text, .. } = &item.body else {
+            return false;
+        };
+        if matches!(item.status, ItemStatus::Pending | ItemStatus::Failed) {
+            return false;
+        }
+        for named in ["claude:", "codex:local:"] {
+            if let Some(name) = item.id.0.strip_prefix(named) {
+                return name == self.key.to_string();
+            }
+        }
+        // History can keep whole seconds.
+        let since = Timestamp(self.at.0 / 1000 * 1000);
+        matches!(&waits.body, ItemBody::UserMessage { text: said, .. } if said == text)
+            && item.started_at.is_some_and(|at| at >= since)
     }
 }
 
@@ -169,7 +294,252 @@ impl Manager {
                 Ok(lead) => self.switch_now(lead, go_on),
                 Err(outcome) => *outcome,
             },
+            SwitchAsk::Stay => match self.switches_of(agent) {
+                Ok(lead) => self.route_stay(lead),
+                Err(outcome) => *outcome,
+            },
+            SwitchAsk::Follow { now } => match self.switches_of(agent) {
+                Ok(lead) => self.route_follow(lead, now),
+                Err(outcome) => *outcome,
+            },
         }
+    }
+
+    /// Queues an agent's move to `step` of its priority list, at `effort`.
+    /// It's made as a switch of yours is, and `go_on` tells the agent to
+    /// carry on afterwards.
+    pub(super) fn queue_route(
+        &mut self,
+        lead: AgentId,
+        step: &RouteStep,
+        effort: Option<String>,
+        routed: Routed,
+    ) {
+        let Some(held) = self.held.get(&lead) else {
+            return;
+        };
+        let account = Some(step.account).filter(|account| *account != held.account);
+        // An account's own default is a model by name on the CLI that runs.
+        let id = match (&step.model, account) {
+            (Some(model), _) => model.clone(),
+            (None, Some(_)) => String::new(),
+            (None, None) => (self.model_choice(step.account, None))
+                .map(|choice| choice.id)
+                .unwrap_or_default(),
+        };
+        let label = self.label_of(step.account, &id);
+        let switch = Switch {
+            model: Some(Pick { id, label, account }),
+            effort,
+            route: Some(routed),
+            ..Switch::default()
+        };
+        self.set_switch(lead, switch);
+        self.switches.leads.entry(lead).or_default();
+        self.pull_back(lead);
+        self.publish(lead);
+    }
+
+    /// Has a message its CLI never ran wait for the agent's next one, as
+    /// those behind a switch do.
+    pub(super) fn wait_behind(&mut self, lead: AgentId, mut item: TimelineItem) {
+        item.id = ItemId(format!("{FOR_SWITCH}{}", Uuid::now_v7()));
+        item.ordinal = 0;
+        self.line_behind(lead, item, false);
+    }
+
+    /// A message that left an agent's queue went, or couldn't. Then it's in
+    /// the queue again. A CLI that runs says why, and one that doesn't gets
+    /// it as it starts. `shown` says the driver took it before its CLI
+    /// proved out of reach, so it may show it as queued already.
+    pub(super) fn queued_sent(
+        &mut self,
+        key: IdempotencyKey,
+        outcome: &ActionOutcome,
+        shown: bool,
+    ) {
+        let Some(Sent { lead, item, .. }) = self.switches.sent.remove(&key) else {
+            return;
+        };
+        let ActionOutcome::Refused { reason } = outcome else {
+            // Stored at once, so a restart doesn't take it for one that may
+            // not have gone.
+            self.save(lead);
+            return;
+        };
+        self.mark_dirty(lead);
+        if let Some(there) = self.failed_twin(lead, &item) {
+            if shown && is_queued(&there) {
+                return;
+            }
+            let id = there.id;
+            self.timeline_events(vec![(lead, TimelineEvent::Remove { id })]);
+        }
+        warn!(%lead, %reason, "a queued message didn't go, so it waits again");
+        self.wait_behind(lead, item);
+        self.hand_again(lead);
+        let runs = (self.held.get(&lead))
+            .filter(|held| !held.adopt)
+            .and_then(|held| self.session_of(held))
+            .and_then(|session| self.holds.get(&session))
+            .is_some_and(|hold| hold.writer.is_some() && !hold.stopping);
+        if runs {
+            let reason = reason.trim_end_matches('.');
+            let said = format!(
+                "MaxHQ couldn't send a message you queued: {reason}. It's back in the queue and \
+                 goes after your next message."
+            );
+            self.notice(lead, &said);
+        }
+    }
+
+    /// The item a CLI's driver shows for a message that left an agent's
+    /// queue and didn't go: the newest with its words.
+    fn failed_twin(&self, lead: AgentId, sent: &TimelineItem) -> Option<TimelineItem> {
+        let words = |item: &TimelineItem| match &item.body {
+            ItemBody::UserMessage { text, .. } => Some(text.clone()),
+            _ => None,
+        };
+        let text = words(sent)?;
+        (self.timelines.get(&lead)?.kept().rev())
+            .filter(|item| matches!(item.status, ItemStatus::Pending | ItemStatus::Failed))
+            .filter(|item| item.started_at >= sent.started_at && !waits_for_switch(&item.id))
+            .find(|item| words(item).as_ref() == Some(&text))
+            .cloned()
+    }
+
+    /// Settles what was on its way when the previous run of `maxd` stopped.
+    /// A message the timeline shows is with its CLI, and leaves the queue.
+    /// One it still doesn't show once the CLI said all it had, and sat idle
+    /// for [`SETTLE_AFTER`], never got there, and goes again.
+    pub(super) fn settle_going(&mut self) {
+        let leads: Vec<AgentId> = self.switches.unsettled.keys().copied().collect();
+        for lead in leads {
+            if self.loading.waits(lead) {
+                continue;
+            }
+            let Some(mut unsettled) = self.switches.unsettled.remove(&lead) else {
+                continue;
+            };
+            let waited = unsettled.marks.len();
+            self.drop_arrived(lead, &mut unsettled);
+            if unsettled.marks.is_empty() {
+                self.save(lead);
+                continue;
+            }
+            let settled = unsettled.marks.len() < waited;
+            let now = self.clock.now();
+            unsettled.until =
+                (self.said_all(lead)).then(|| unsettled.until.unwrap_or(now + SETTLE_AFTER));
+            if unsettled.until.is_none_or(|at| at > now) {
+                self.switches.unsettled.insert(lead, unsettled);
+                if settled {
+                    self.save(lead);
+                }
+                continue;
+            }
+            info!(%lead, "messages on their way at the restart never got there, so they go again");
+            let missing: Vec<ItemId> = unsettled.marks.into_iter().map(|mark| mark.item).collect();
+            self.hand_again(lead);
+            self.save(lead);
+            if (self.held.get(&lead)).is_some_and(|held| held.switch.is_none()) {
+                self.send_queued(lead, SendMode::Queue, |item| missing.contains(item));
+            }
+        }
+    }
+
+    /// Takes the messages out of an agent's queue that its timeline shows
+    /// as sent, with the marks of those and of any you took back.
+    fn drop_arrived(&mut self, lead: AgentId, unsettled: &mut Unsettled) {
+        let Some(timeline) = self.timelines.get(&lead) else {
+            return;
+        };
+        if unsettled.looked == Some(timeline.seq()) {
+            return;
+        }
+        let mut arrived = Vec::new();
+        let shown = &mut unsettled.shown;
+        unsettled.marks.retain(|mark| {
+            let Some(waits) = timeline.get(&mark.item).filter(|item| is_queued(item)) else {
+                return false;
+            };
+            let there = (timeline.items().rev())
+                .find(|item| !shown.contains(&item.id) && mark.is_shown_by(item, &waits));
+            if let Some(there) = there {
+                shown.insert(there.id.clone());
+                arrived.push(mark.item.clone());
+                return false;
+            }
+            true
+        });
+        let events = arrived
+            .into_iter()
+            .map(|id| (lead, TimelineEvent::Remove { id }));
+        self.timeline_events(events.collect());
+        unsettled.looked = self.timelines.get(&lead).map(|timeline| timeline.seq());
+    }
+
+    /// Whether a restarted `maxd` read all an agent's CLI said before, and
+    /// no turn runs. A CLI that's gone says nothing more.
+    fn said_all(&self, lead: AgentId) -> bool {
+        let Some(held) = self.held.get(&lead) else {
+            return false;
+        };
+        if held.paused.is_some() || held.fault.is_some() || self.mid_turn(lead) {
+            return false;
+        }
+        // A Codex thread's history is in once it's adopted.
+        if !held.own_process() && (held.adopt || self.adopting.contains_key(&lead)) {
+            return false;
+        }
+        match self.session_of(held) {
+            Some(session) => self.holds.get(&session).is_some_and(Hold::caught_up),
+            None => held.own_process(),
+        }
+    }
+
+    /// Puts the messages back in an agent's queue that its CLI took and
+    /// never showed a turn for, as one does that doesn't come up.
+    pub(super) fn take_back(&mut self, lead: AgentId) {
+        let Some(timeline) = self.timelines.get(&lead) else {
+            return;
+        };
+        let items: Vec<TimelineItem> = (timeline.kept())
+            .filter(|item| handoff::is_unsent(item) && !is_queued(item))
+            .cloned()
+            .collect();
+        if !items.is_empty() {
+            self.hand_again(lead);
+        }
+        for mut item in items {
+            let id = item.id.clone();
+            self.timeline_events(vec![(lead, TimelineEvent::Remove { id })]);
+            if let ItemBody::UserMessage { delivery, .. } = &mut item.body {
+                *delivery = Delivery::Queued;
+            }
+            self.wait_behind(lead, item);
+        }
+    }
+
+    /// Sends what's back in an agent's queue, once a message of yours went.
+    pub(super) fn resend_queue(&mut self, lead: AgentId) {
+        if (self.held.get(&lead)).is_some_and(|held| held.switch.is_none()) {
+            self.send_queued(lead, SendMode::Queue, waits_for_switch);
+        }
+    }
+
+    /// Takes back a move along an agent's priority list that waits.
+    pub(super) fn cancel_route(&mut self, lead: AgentId) {
+        if self.moving_line(lead).is_some() {
+            self.cancel_switch(lead);
+        }
+    }
+
+    /// The line about the move an agent's switch makes along its priority
+    /// list, if that's what it does.
+    pub(super) fn moving_line(&self, lead: AgentId) -> Option<Line> {
+        let switch = self.held.get(&lead)?.switch.as_ref()?;
+        switch.route.as_ref().map(|routed| routed.line.clone())
     }
 
     /// The lead agent `agent` is, when a switch can be queued for it.
@@ -254,6 +624,8 @@ impl Manager {
             return self.cancel_switch(lead);
         }
         switch.failed = None;
+        // What you ask for goes before what the priority list wants.
+        switch.route = None;
         info!(%lead, what = %switch.name(), "a switch waits for the agent's turn to end");
         self.set_switch(lead, switch);
         self.switches.leads.entry(lead).or_default();
@@ -271,7 +643,7 @@ impl Manager {
             .is_some_and(|held| held.switch.is_some())
         {
             info!(%lead, "the agent's queued switch was taken back");
-            self.end_switch(lead);
+            self.end_switch(lead, false);
             self.send_held(lead);
         }
         ActionOutcome::Done
@@ -432,7 +804,7 @@ impl Manager {
     }
 
     /// What `account`'s list calls the model `id`.
-    fn label_of(&self, account: AccountId, id: &str) -> Option<String> {
+    pub(super) fn label_of(&self, account: AccountId, id: &str) -> Option<String> {
         self.listed(account, id).map(|choice| choice.label)
     }
 
@@ -477,7 +849,11 @@ impl Manager {
             return Some(SwitchStage::Work);
         }
         if switch.account().is_some() {
-            return None;
+            // One you didn't ask for never ends what the agent started.
+            let waits = !switch.now
+                && (switch.route.as_ref()).is_some_and(|routed| !routed.is_asked())
+                && self.works(lead);
+            return waits.then_some(SwitchStage::Work);
         }
         if !switch.now && self.holds_work(lead, session) {
             return Some(SwitchStage::Work);
@@ -528,7 +904,10 @@ impl Manager {
                     {
                         held.effort = Some(effort);
                     }
-                    self.end_switch(lead);
+                    self.end_switch(lead, true);
+                    if let Some(routed) = &switch.route {
+                        self.route_made(lead, routed);
+                    }
                     if running {
                         self.revive(lead);
                     } else {
@@ -550,8 +929,7 @@ impl Manager {
             for change in changes {
                 self.record_after(lead, change);
             }
-            self.end_switch(lead);
-            self.send_held(lead);
+            self.switch_made(lead);
             return;
         };
         if self.restarts_first(lead, &switch) {
@@ -559,7 +937,7 @@ impl Manager {
                 .await;
             // What waits goes once the new CLI is up, as after any restart.
             if changes.is_empty() {
-                self.end_switch(lead);
+                self.end_switch(lead, true);
                 if self.held.get(&lead).is_some_and(|held| !held.own_process()) {
                     self.send_held(lead);
                 }
@@ -644,21 +1022,37 @@ impl Manager {
         }
         // One you added meanwhile is made on the next pass.
         if left.is_empty() && !self.switches.is_making(lead) {
-            self.end_switch(lead);
-            self.send_held(lead);
+            self.switch_made(lead);
         } else {
             self.save(lead);
         }
     }
 
-    /// An agent's switch was made or taken back. An agent whose turn it cut
-    /// off is owed the message to go on.
-    fn end_switch(&mut self, lead: AgentId) {
+    /// The CLI an agent runs took its switch, so what waited behind it goes.
+    fn switch_made(&mut self, lead: AgentId) {
+        let switch = self.held.get(&lead).and_then(|held| held.switch.as_ref());
+        let routed = switch.and_then(|switch| switch.route.clone());
+        self.end_switch(lead, true);
+        if let Some(routed) = routed {
+            self.route_line(lead, routed.line.clone());
+            self.route_made(lead, &routed);
+        }
+        self.send_held(lead);
+    }
+
+    /// An agent's switch was `made`, or taken back. An agent whose turn it
+    /// cut off is owed the message to go on. The one for a move along its
+    /// list is only for where that goes: one that stays carries on at the
+    /// reset, as it would have.
+    fn end_switch(&mut self, lead: AgentId, made: bool) {
         if let Some(held) = self.held.get_mut(&lead)
             && let Some(switch) = held.switch.take()
-            && switch.go_on.is_some()
         {
-            held.owed = switch.go_on;
+            let routed = switch
+                .route
+                .filter(|_| made)
+                .and_then(|routed| routed.go_on);
+            held.owed = switch.go_on.or(routed).or(held.owed.take());
         }
         self.save(lead);
         self.publish(lead);
@@ -674,6 +1068,19 @@ impl Manager {
         else {
             return;
         };
+        // One nobody asked for doesn't hold your messages up.
+        if let Some(routed) = switch.route.take() {
+            self.route_failed(lead, &routed, reason);
+            self.end_switch(lead, false);
+            if routed.go_on.is_some() {
+                self.route_cut(lead);
+            }
+            if (self.held.get(&lead)).is_some_and(|held| held.switch.is_none()) {
+                self.send_held(lead);
+            }
+            self.show_route(lead);
+            return;
+        }
         let what = switch.name();
         switch.failed = Some(reason.to_owned());
         switch.now = false;
@@ -817,12 +1224,10 @@ impl Manager {
             self.switches.pulls[at].key = None;
             return;
         }
-        let Pull { lead, mut item, .. } = self.switches.pulls.remove(at);
-        let id = item.id;
-        item.id = ItemId(format!("{FOR_SWITCH}{}", Uuid::now_v7()));
-        item.ordinal = 0;
+        let Pull { lead, item, .. } = self.switches.pulls.remove(at);
+        let id = item.id.clone();
         self.timeline_events(vec![(lead, TimelineEvent::Remove { id })]);
-        self.line_behind(lead, item, false);
+        self.wait_behind(lead, item);
         // The switch was made or taken back meanwhile.
         if (self.held.get(&lead)).is_some_and(|held| held.switch.is_none()) {
             self.send_held(lead);

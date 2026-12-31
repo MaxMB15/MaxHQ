@@ -201,6 +201,7 @@ async fn a_merge_leaves_the_agent_when_its_project_says_so() {
         workflow_env_allowed: None,
         worktrees: Default::default(),
         save_large: false,
+        routing: None,
         commands: Vec::new(),
         notify: None,
     }));

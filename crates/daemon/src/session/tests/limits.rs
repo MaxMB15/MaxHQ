@@ -366,6 +366,7 @@ fn codex_account(h: &mut Harness, name: &str, fake: &FakeHome) -> AccountId {
         model_server: None,
         reset_notice: None,
         models_version: None,
+        by_use: None,
     }));
     id
 }

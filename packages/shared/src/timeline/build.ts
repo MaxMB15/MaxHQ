@@ -51,6 +51,7 @@ const KINDS: Record<ItemBody["kind"], true> = {
 	turn_summary: true,
 	notice: true,
 	handoff: true,
+	routed: true,
 	new_session: true,
 	fork: true,
 	rewind: true,

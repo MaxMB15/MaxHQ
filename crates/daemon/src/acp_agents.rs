@@ -312,6 +312,7 @@ impl AcpAgents {
             model_server: None,
             reset_notice: None,
             models_version: None,
+            by_use: None,
         };
         self.inner.hub.apply([
             Change::Upsert {

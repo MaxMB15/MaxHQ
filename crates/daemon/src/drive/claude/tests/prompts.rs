@@ -776,6 +776,8 @@ fn dismissing_a_question_stops_the_turn_and_the_queued_message_goes_next() {
         SendMode::Queue,
     ));
     let queued = only_write(&fx)["uuid"].as_str().expect("a UUID").to_owned();
+    // It's named after its action, so a restarted `maxd` knows it again.
+    assert_eq!(queued, key("later").to_string());
     ask_one(&mut run);
     let event = AttentionId::derive("claude:toolu_ask");
 

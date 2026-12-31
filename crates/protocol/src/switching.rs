@@ -120,4 +120,15 @@ pub enum SwitchAsk {
         /// Whether the agent then goes on with the turn this stopped.
         go_on: bool,
     },
+    /// Keeps the agent on what it runs now, whatever its priority list
+    /// says, and takes back a move along the list that waits. Since
+    /// [`crate::message::ROUTING_SINCE`].
+    Stay,
+    /// Has the agent go by its priority list again. Since
+    /// [`crate::message::ROUTING_SINCE`].
+    Follow {
+        /// Whether it goes to the first step with room now, once its turn
+        /// ends, rather than when the list would move it by itself.
+        now: bool,
+    },
 }

@@ -148,7 +148,7 @@ See [Permissions](permissions.md).
 The Devices group has a device's settings, for the device you pick at the top. This computer comes first. The tab you're on stays as you go from device to device, so you can compare two.
 
 - Overview: All devices, a table with each device's CPU and memory now, its agents and whether its CLIs are up to date. Click a name to go to that device. Under it, Status says how the device is connected, such as its Route and Since when, with Show device for its page, and how its Agent CLIs stand, with Show for theirs. Skill library is here too. Under Advanced is Connection.
-- Agents: New agents, Usage limits, Settling and, on a Mac or a Windows PC, Sessions outside MaxHQ. Under Advanced: Banked resets, Placement, Alerts and Claude setup-tokens.
+- Agents: New agents, Usage limits, Priority list, Settling and, on a Mac or a Windows PC, Sessions outside MaxHQ. Under Advanced: Banked resets, Placement, Alerts and Claude setup-tokens.
 - Files: Worktrees, New checkouts, Finished work, Files saved for rewinding and Files in conversations. Under Advanced is Pictures.
 - Resources: Idle agents, Memory, Sleep, Terminals and, on a device with Incus, New workspaces. Under Advanced is History.
 - Network: Network access, GitLab and GitLab containers. Under Advanced is Remembered addresses.

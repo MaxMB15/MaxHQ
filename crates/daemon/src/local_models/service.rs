@@ -419,6 +419,7 @@ impl Service {
                     id,
                     &server.label,
                     &server.models,
+                    false,
                     &state.settings,
                 )));
             }
@@ -427,15 +428,17 @@ impl Service {
         let mut servers: Vec<&ModelServer> = state.servers.values().collect();
         servers.sort_by_key(|server| server.id);
         for server in servers {
+            // Clients read the switch and the host check as one.
+            let cloud = cloud::is_cloud(server);
             entities.push(Entity::Account(self.account(
                 server.id,
                 &server.label,
                 &server.models,
+                cloud,
                 &state.settings,
             )));
-            // Clients read the switch and the host check as one.
             entities.push(Entity::ModelServer(ModelServer {
-                cloud: cloud::is_cloud(server),
+                cloud,
                 ..Self::with_credits(state, server)
             }));
         }
@@ -446,6 +449,7 @@ impl Service {
                     linked.server,
                     &linked.label,
                     &linked.models,
+                    false,
                     &state.settings,
                 )));
             }
@@ -454,12 +458,13 @@ impl Service {
     }
 
     /// The account local agents here run as on `server`, which may be a
-    /// linked device's.
+    /// linked device's. `by_use` says it costs money by use.
     fn account(
         &self,
         server: ModelServerId,
         label: &str,
         models: &[ServerModel],
+        by_use: bool,
         settings: &LocalModelSettings,
     ) -> Account {
         let dir = self.config_dir(server);
@@ -495,6 +500,7 @@ impl Service {
             model_server: Some(server),
             reset_notice: None,
             models_version: None,
+            by_use: Some(by_use),
         }
     }
 

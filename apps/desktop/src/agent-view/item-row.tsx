@@ -15,6 +15,7 @@ import {
 	ErrorRow,
 	ForkRow,
 	HandoffRow,
+	RoutedRow,
 	InterruptedRow,
 	NewSessionRow,
 	NoticeRow,
@@ -57,6 +58,7 @@ export const estimateHeight = (kind: Kind): number => {
 			return 64;
 		case "fork":
 		case "rewind":
+		case "routed":
 			return 58;
 		case "compaction":
 		case "interrupted":
@@ -122,6 +124,8 @@ export const ItemBodyView = ({ item }: { item: TimelineItem }) => {
 			return <NoticeRow item={item} />;
 		case "handoff":
 			return <HandoffRow item={item} />;
+		case "routed":
+			return <RoutedRow item={item} />;
 		case "new_session":
 			return <NewSessionRow />;
 		case "fork":

@@ -409,6 +409,8 @@ fn setting(change: &DeviceSettingChange) -> Risk {
         | S::RunGates { .. }
         // It decides which agents you hear at all.
         | S::Notify { .. }
+        // It decides which of your subscriptions agents spend.
+        | S::Routing { .. }
         // Fewer remembered addresses can leave a phone away from home no
         // way back to the device.
         | S::RememberedAddresses { .. } => Risk::Confirm,

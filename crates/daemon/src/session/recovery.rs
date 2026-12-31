@@ -109,6 +109,17 @@ pub fn switched_message(cut: &[TimelineItem]) -> String {
     )
 }
 
+/// The message an agent gets when a usage limit cut its turn off and its
+/// priority list moved it on. Like [`continue_message`], it names each
+/// cut-off tool.
+pub fn routed_message(cut: &[TimelineItem]) -> String {
+    explain(
+        "Your last turn stopped at a usage limit, so MaxHQ had you go on under another account \
+         or model. Carry on from where you were.",
+        cut,
+    )
+}
+
 /// Why an agent's device or container went down before it came back.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Downtime {

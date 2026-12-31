@@ -775,6 +775,7 @@ fn agent_named(id: AgentId) -> Agent {
         mcp: None,
         notify: None,
         takes_messages: false,
+        route: None,
     }
 }
 

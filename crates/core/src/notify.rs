@@ -1534,6 +1534,7 @@ mod tests {
             mcp: None,
             notify: None,
             takes_messages: false,
+            route: None,
         }
     }
 
@@ -2981,6 +2982,7 @@ mod tests {
                 model_server: None,
                 reset_notice: notice,
                 models_version: None,
+                by_use: None,
             }),
         }
     }

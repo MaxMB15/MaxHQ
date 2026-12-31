@@ -12,8 +12,10 @@
 //! before the switch go in front of the next message the agent gets, as
 //! many as fit the new session's window, each one whole.
 
+use std::borrow::Cow;
+
 use maxhq_protocol::ids::{AgentId, DeviceId};
-use maxhq_protocol::timeline::{AttachmentKind, ItemBody, TimelineItem};
+use maxhq_protocol::timeline::{AttachmentKind, ItemBody, ItemStatus, TimelineItem};
 use serde_json::{json, Value};
 
 use crate::context;
@@ -83,6 +85,15 @@ pub fn budget(text: &str, attachments: &[AttachmentKind], usage: Usage) -> u64 {
         .saturating_sub(usage.used + current + reserve)
         .min(TOKEN_CAP)
         .min(BYTE_CAP)
+}
+
+/// The smallest budget worth a handoff. [`deliver`] always fits it.
+const LEAST: u64 = 4_000;
+
+/// Whether a session that holds `usage` takes a handoff in front of `text`
+/// and its attachments, with some room to go on in.
+pub fn has_room(text: &str, attachments: &[AttachmentKind], usage: Usage) -> bool {
+    budget(text, attachments, usage) >= LEAST
 }
 
 /// What attachments take of the window, without knowing their sizes.
@@ -415,9 +426,26 @@ pub fn fits(history: &str, budget: u64) -> bool {
 }
 
 /// Whether any of `items` carries over. With none, as with no turns,
-/// the new session starts without a handoff.
+/// the new session starts without a handoff. A message that waits goes on
+/// its own.
 pub fn carries(items: &[TimelineItem]) -> bool {
-    current(items).iter().any(|item| historical(item).is_some())
+    (current(items).iter()).any(|item| !is_unsent(item) && historical(item).is_some())
+}
+
+/// Whether `item` is a message that didn't reach its agent's session yet.
+pub fn is_unsent(item: &TimelineItem) -> bool {
+    matches!(item.body, ItemBody::UserMessage { .. }) && item.status == ItemStatus::Pending
+}
+
+/// Whether an agent's session has heard nothing yet, as one a task just
+/// started fresh: nothing of `items`, a timeline oldest first, would carry
+/// over.
+pub fn starts_clean<'a>(items: impl DoubleEndedIterator<Item = Cow<'a, TimelineItem>>) -> bool {
+    let last = items
+        .rev()
+        .filter(|item| !is_unsent(item))
+        .find(|item| matches!(item.body, ItemBody::NewSession) || historical(item).is_some());
+    last.is_none_or(|item| matches!(item.body, ItemBody::NewSession))
 }
 
 /// The items of the session the agent runs now: those after the last
@@ -469,7 +497,7 @@ pub fn strip(text: &str) -> &str {
 
 #[cfg(test)]
 mod tests {
-    use maxhq_protocol::timeline::{Delivery, ItemId, ItemStatus, TurnId};
+    use maxhq_protocol::timeline::{Delivery, ItemId, TurnId};
     use uuid::Uuid;
 
     use super::*;
@@ -587,6 +615,39 @@ mod tests {
             window: Some(200_000),
         };
         assert_eq!(budget("hi", &[], full), 0);
+    }
+
+    #[test]
+    fn a_session_with_room_always_gets_a_handoff() {
+        let items: Vec<TimelineItem> = (0..50)
+            .map(|at| said(&format!("maxhq-{}-{at}", Uuid::from_u128(at)), "Go on"))
+            .collect();
+        for strategy in [Strategy::Full, Strategy::Delta] {
+            assert!(deliver(agent(), &items, strategy, LEAST).is_some());
+        }
+        let held = |used| Usage {
+            used,
+            window: Some(200_000),
+        };
+        assert!(has_room("Ship it", &[], held(100_000)));
+        assert!(!has_room("Ship it", &[], held(148_000)));
+        assert!(!has_room("Ship it", &[], held(165_000)));
+    }
+
+    #[test]
+    fn a_fresh_session_starts_clean() {
+        let clean = |items: &[TimelineItem]| starts_clean(items.iter().map(Cow::Borrowed));
+        let mut waits = said("u3", "Next run");
+        waits.status = ItemStatus::Pending;
+        let fresh = item("n", ItemBody::NewSession);
+        assert!(clean(&[]));
+        assert!(clean(&[said("u1", "Run"), fresh.clone(), waits.clone()]));
+        assert!(!clean(&[
+            said("u1", "Run"),
+            fresh,
+            said("u2", "Again"),
+            waits
+        ]));
     }
 
     #[test]

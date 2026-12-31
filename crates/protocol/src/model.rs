@@ -33,6 +33,7 @@ use crate::local_models::{LocalModelSettings, LocalRun};
 use crate::netaccess::NetworkAccessSettings;
 use crate::notify::{AgentNotify, NotifyLevel, NotifySettings};
 use crate::pulls::{PullKey, PullLink};
+use crate::routing::{RouteStep, RoutingSettings};
 use crate::time::Timestamp;
 
 /// The company behind an agent CLI.
@@ -605,6 +606,13 @@ pub struct ProjectSettings {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[specta(optional)]
     pub notify: Option<NotifyLevel>,
+    /// The priority list this project's agents go by, empty for no list, or
+    /// none for the device's. Only
+    /// [`crate::message::ClientMessage::SetProjectRouting`] changes it, and
+    /// `maxd` ignores what a client sends here.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional)]
+    pub routing: Option<Vec<RouteStep>>,
 }
 
 /// The workflow variables you allowed for a project's agents on a device.
@@ -1128,6 +1136,16 @@ pub struct Agent {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     #[specta(optional)]
     pub takes_messages: bool,
+    /// Where it stands on its priority list. Unset for sub-agents, which go
+    /// where their lead goes, for an agent without a list, and from a `maxd`
+    /// from before [`crate::message::ROUTING_SINCE`].
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::tolerant::or_none"
+    )]
+    #[specta(type = Option<crate::routing::AgentRoute>, optional)]
+    pub route: Option<Box<crate::routing::AgentRoute>>,
 }
 
 /// An update an agent posted with `post_update`, which marks its row until
@@ -1240,6 +1258,12 @@ pub struct Inbox {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[specta(optional)]
     pub notify: Option<NotifyLevel>,
+    /// The priority list you gave the agent itself, empty for no list, or
+    /// none for its project's or its device's. A `maxd` from before
+    /// [`crate::message::ROUTING_SINCE`] leaves it out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional)]
+    pub routing: Option<Vec<RouteStep>>,
 }
 
 impl Inbox {
@@ -1385,6 +1409,13 @@ pub enum InboxChange {
         /// What reaches you, or none to leave it to the agent's project,
         /// its device and the agent that started it.
         level: Option<NotifyLevel>,
+    },
+    /// Sets [`Inbox::routing`]. A `maxd` before
+    /// [`crate::message::ROUTING_SINCE`] refuses it.
+    Routing {
+        /// The steps, empty for no list, or none for the project's or the
+        /// device's list.
+        steps: Option<Vec<RouteStep>>,
     },
     /// Puts back the inbox an undo restores. A snooze that has ended since
     /// stays ended, and restoring a settled inbox settles the agent as
@@ -1922,6 +1953,11 @@ pub struct DeviceSettings {
     /// one on, though it reads as the defaults here.
     #[serde(default, skip_serializing_if = "NotifySettings::is_default")]
     pub notify: NotifySettings,
+    /// The priority list this device's agents go by, and its rules. A
+    /// `maxd` from before [`crate::message::ROUTING_SINCE`] leaves it out
+    /// and moves no agent.
+    #[serde(default, skip_serializing_if = "unrouted")]
+    pub routing: Box<RoutingSettings>,
 }
 
 impl DeviceSettings {
@@ -1987,6 +2023,7 @@ impl DeviceSettings {
             reset_notes,
             fetch_worktrees,
             notify,
+            routing,
         } = self;
         let differs = |same: &dyn Fn(&Self) -> bool| old.is_none_or(|old| !same(old));
         let mut changes = Vec::new();
@@ -2253,6 +2290,11 @@ impl DeviceSettings {
                 value: notify.clone(),
             });
         }
+        if differs(&|old| old.routing == *routing) {
+            changes.push(Change::Routing {
+                value: (**routing).clone(),
+            });
+        }
         changes
     }
 
@@ -2329,6 +2371,7 @@ impl DeviceSettings {
             DeviceSettingChange::ResetNotes { value } => self.reset_notes = value,
             DeviceSettingChange::FetchWorktrees { value } => self.fetch_worktrees = value,
             DeviceSettingChange::Notify { value } => self.notify = value,
+            DeviceSettingChange::Routing { value } => *self.routing = value,
         }
     }
 
@@ -2358,6 +2401,7 @@ impl DeviceSettings {
         self.remembered_addresses = self.remembered_addresses.in_range();
         self.repeat_alert_minutes = self.repeat_alert_minutes.min(REPEAT_ALERT_MAX_MINUTES);
         self.gitlab_containers = self.gitlab_containers.in_range();
+        self.routing = Box::new(self.routing.in_range());
         self.checkout_folder = self
             .checkout_folder
             .map(|folder| folder.trim().to_owned())
@@ -2489,6 +2533,7 @@ impl DeviceSettingChange {
             Self::ResetNotes { .. } => crate::message::CLAUDE_RESETS_SINCE,
             Self::FetchWorktrees { .. } => crate::message::FETCHED_WORKTREES_SINCE,
             Self::Notify { .. } => crate::message::QUIET_AGENTS_SINCE,
+            Self::Routing { .. } => crate::message::ROUTING_SINCE,
             _ => 26,
         }
     }
@@ -2767,6 +2812,11 @@ pub enum DeviceSettingChange {
         /// What they become.
         value: NotifySettings,
     },
+    /// See [`DeviceSettings::routing`].
+    Routing {
+        /// What they become.
+        value: RoutingSettings,
+    },
     /// See [`DeviceSettings::fetch_worktrees`].
     FetchWorktrees {
         /// What it becomes.
@@ -3018,6 +3068,12 @@ fn default_attachment_days() -> u16 {
     DEFAULT_ATTACHMENT_DAYS
 }
 
+/// Whether a device's priority list is as it comes, which goes unsaid.
+#[expect(clippy::borrowed_box, reason = "serde hands the field over as it is")]
+fn unrouted(routing: &Box<RoutingSettings>) -> bool {
+    routing.is_default()
+}
+
 fn default_compact_at() -> u32 {
     DEFAULT_COMPACT_AT
 }
@@ -3082,6 +3138,13 @@ pub struct Account {
     /// [`crate::message::CLI_UPDATES_SINCE`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub models_version: Option<String>,
+    /// Whether what runs here costs money by use, as with an API key or a
+    /// cloud service, rather than being part of a plan or running on
+    /// hardware you own. Unset when the sign-in doesn't tell, and from a
+    /// `maxd` from before [`crate::message::ROUTING_SINCE`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional)]
+    pub by_use: Option<bool>,
 }
 
 /// A notice that one of an account's banked resets expires soon. Since

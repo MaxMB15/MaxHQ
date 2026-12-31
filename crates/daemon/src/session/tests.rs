@@ -82,6 +82,7 @@ mod finds;
 mod folders;
 mod fork;
 mod fresh;
+mod going;
 mod idle;
 mod inbox;
 mod limits;
@@ -107,6 +108,8 @@ mod renames;
 mod restarts;
 mod rewind;
 mod rewind_files;
+mod routing;
+mod routing_costs_nothing;
 mod running;
 mod saves;
 mod status_tools;
@@ -172,6 +175,7 @@ fn make_hub(dir: &Path, db: &Db, host: &Device) -> Hub {
             model_server: None,
             reset_notice: None,
             models_version: None,
+            by_use: None,
         }),
     }));
     hub
@@ -823,6 +827,7 @@ impl Harness {
             model_server: None,
             reset_notice: None,
             models_version: None,
+            by_use: None,
         }));
         id
     }
@@ -864,6 +869,7 @@ impl Harness {
             model_server: None,
             reset_notice: None,
             models_version: None,
+            by_use: None,
         }));
         account
     }
@@ -907,6 +913,7 @@ impl Harness {
             mcp: None,
             notify: None,
             takes_messages: false,
+            route: None,
         }
     }
 
@@ -1082,6 +1089,7 @@ impl Harness {
             mcp: None,
             notify: None,
             takes_messages: false,
+            route: None,
         };
         self.hub.apply([Change::Upsert {
             value: Entity::Agent(agent),
@@ -2541,6 +2549,7 @@ async fn device_settings_are_stored_and_published() {
         attachment_days: 90,
         reset_notes: Vec::new(),
         fetch_worktrees: true,
+        routing: Default::default(),
         notify: Default::default(),
     };
     let outcome = h

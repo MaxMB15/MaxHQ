@@ -3183,6 +3183,7 @@ mod tests {
             workflow_env_allowed: None,
             worktrees: Default::default(),
             save_large: false,
+            routing: None,
             commands: Vec::new(),
             notify: None,
         };
@@ -3232,6 +3233,7 @@ mod tests {
         use maxhq_protocol::clis::{CliUpdateMode, CliUpdates};
         use maxhq_protocol::model::ResetNote;
         use maxhq_protocol::notify::NotifySettings;
+        use maxhq_protocol::routing::RoutingSettings;
 
         let db = Db::open_in_memory().unwrap();
         let device = DeviceId::derive("d");
@@ -3257,6 +3259,10 @@ mod tests {
                 refilled_at: None,
             }],
             fetch_worktrees: false,
+            routing: Box::new(RoutingSettings {
+                on: true,
+                ..RoutingSettings::default()
+            }),
             notify: NotifySettings {
                 quiet_agents: false,
                 ..NotifySettings::default()
@@ -3408,6 +3414,7 @@ mod tests {
             attachment_days: 90,
             reset_notes: Vec::new(),
             fetch_worktrees: true,
+            routing: Default::default(),
             notify: Default::default(),
         }
     }

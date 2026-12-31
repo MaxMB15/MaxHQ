@@ -39,6 +39,7 @@ import {
 	effortShown,
 } from "@maxhq/shared/agent-view/effort";
 import { canMove } from "@maxhq/shared/agent-view/move-agent";
+import { type RouteLook, routeLook } from "@maxhq/shared/agent-view/route";
 import { queuedModel, type SwitchLook, switchLook } from "@maxhq/shared/agent-view/switching";
 import type {
 	Account,
@@ -401,7 +402,10 @@ export const pickPermission =
 		whenModeAllowed(mode, consent, ask, () => set(mode));
 
 /** What you can do about a queued switch, as choices of a sheet. */
-const switchChoices = (look: SwitchLook, ask: (ask: SwitchAsk) => void): Choice[] =>
+const switchChoices = (
+	look: Pick<SwitchLook, "actions">,
+	ask: (ask: SwitchAsk) => void
+): Choice[] =>
 	look.actions.map((action) => ({
 		label: action.label,
 		detail: action.detail,
@@ -471,12 +475,17 @@ const cliChoices = (
 	return choices;
 };
 
+// A section has one line over it, so what the agent does next joins its step.
+const routeTitle = ({ title, note }: RouteLook): string =>
+	note === null ? title : `${title}. ${note}`;
+
 /**
  * The model page: the models the agent's account can run, with the one it
  * runs checked and the default marked, then the accounts it can move to in
  * a group of their own. Each of those opens its models in place. A model
  * picked for when the turn ends is marked, with what you can do about it in
- * a group of its own first. Last, what there is to say about the CLI that
+ * a group of its own first, or else where the agent stands on its priority
+ * list. Last, what there is to say about the CLI that
  * lists the models.
  */
 export const modelSheet = (
@@ -494,6 +503,7 @@ export const modelSheet = (
 	const queued = queuedModel(agent);
 	const own = queued?.account === null ? queued : null;
 	const switching = switchLook(view, agent);
+	const route = routeLook(view, agent, Date.now());
 	const cli = cliChoices(view, agent, account, acts);
 	return {
 		title: t("Model"),
@@ -506,7 +516,9 @@ export const modelSheet = (
 		sections: [
 			...(switching
 				? [{ title: switching.text, choices: switchChoices(switching, ask) }]
-				: []),
+				: route
+					? [{ title: routeTitle(route), choices: switchChoices(route, ask) }]
+					: []),
 			...(models.length > 0
 				? [
 						{

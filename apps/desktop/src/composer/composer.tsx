@@ -94,6 +94,7 @@ import { noteCopyName, notePillBlocked, notesReach, shownTitle } from "@maxhq/sh
 import { deviceName, linkForDevice, modelsOf, movesOf } from "@maxhq/shared/view/select";
 import { canSetEffort } from "@maxhq/shared/agent-view/effort";
 import { runningMode } from "@maxhq/shared/agent-view/controls";
+import { routeLook } from "@maxhq/shared/agent-view/route";
 import { pickEffort, pickModel, queuedModel, switchLook } from "@maxhq/shared/agent-view/switching";
 import { sendsVisuals } from "@maxhq/shared/view/visuals";
 import { ClipboardCheck, Clock } from "lucide-react";
@@ -154,6 +155,8 @@ import { type Attached, AttachButton, FooterRow, SendButtons, type Sends } from 
 import { LeadLine } from "./lead-line";
 import { localMenu } from "./local-menu";
 import { LocalSpeed } from "./local-speed";
+import { editsList } from "@/settings/agent-priority-list";
+
 import { ModelPicker, PermissionPicker } from "./pickers";
 import { usePillMenu } from "./pill-menu";
 import { PILL_CLOCK_MS, PillsContext, type PillsContextValue } from "./pill-nodes";
@@ -1533,6 +1536,8 @@ const ComposerBody = ({
 										opens={opens("model")}
 										queued={queuedModel(agent)}
 										switching={switching}
+										route={switching ? null : routeLook(view, agent, now)}
+										onList={editsList(services, view, agent)}
 										onPick={(model, to) =>
 											void run("model", () =>
 												pickModel(source, view, agent, model, to)

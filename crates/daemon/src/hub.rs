@@ -1504,6 +1504,7 @@ pub fn default_settings(device: &Device) -> DeviceSettings {
         attachment_days: maxhq_protocol::model::DEFAULT_ATTACHMENT_DAYS,
         reset_notes: Vec::new(),
         fetch_worktrees: true,
+        routing: Default::default(),
         notify: Default::default(),
     }
 }
@@ -2023,6 +2024,7 @@ mod tests {
             mcp: None,
             notify: None,
             takes_messages: false,
+            route: None,
         })
     }
 
@@ -2406,6 +2408,7 @@ mod tests {
             model_server: None,
             reset_notice: None,
             models_version: None,
+            by_use: None,
         });
         let list = listed(None, &["GPT-6.1 Sol"]);
 
@@ -2525,6 +2528,7 @@ mod tests {
                 model_server: None,
                 reset_notice: None,
                 models_version: None,
+                by_use: None,
             }),
         }
     }

@@ -44,6 +44,7 @@ use maxhq_protocol::message::ActionOutcome;
 use maxhq_protocol::model::{ProjectSettings, WorkspaceSpec};
 use maxhq_protocol::notify::NotifyLevel;
 use maxhq_protocol::project_commands::ProjectCommand;
+use maxhq_protocol::routing::RouteStep;
 use maxhq_protocol::worktrees::ProjectWorktrees;
 use maxhq_protocol::Secret;
 use tokio::time::Instant;
@@ -259,6 +260,15 @@ pub async fn set_project_notify(
     level: Option<NotifyLevel>,
 ) -> ActionOutcome {
     answer(|manager| async move { manager.set_project_notify(device, project, level) }).await
+}
+
+/// Answers `SetProjectRouting`.
+pub async fn set_project_routing(
+    device: DeviceId,
+    project: ProjectId,
+    steps: Option<Vec<RouteStep>>,
+) -> ActionOutcome {
+    answer(|manager| async move { manager.set_project_routing(device, project, steps) }).await
 }
 
 /// Makes some changes to a project's settings on this device, for the

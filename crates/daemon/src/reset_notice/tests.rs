@@ -42,6 +42,7 @@ fn account(device: DeviceId, origin: Option<AccountId>, expiry: Vec<Option<u64>>
         model_server: None,
         reset_notice: None,
         models_version: None,
+        by_use: None,
     }
 }
 

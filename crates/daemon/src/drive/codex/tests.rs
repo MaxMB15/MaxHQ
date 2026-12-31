@@ -2337,16 +2337,20 @@ fn a_usage_limit_waits_for_the_reset() {
         .iter()
         .all(|shown| { matches!(shown.activity, Activity::WaitingForLimitReset { .. }) }));
     assert!(sent(&fx, "turn/start").is_empty());
+    // It only waits, so nothing of its own would end with its thread.
+    let keeper = run.server.keeper(agent()).expect("it waits");
+    assert!(!keeper.is_work(), "{keeper:?}");
 
     // Room again: the queued message goes out.
     let room = json!({ "rateLimits": { "limitId": "codex", "primary": { "usedPercent": 1,
                        "windowDurationMins": 300, "resetsAt": 1_792_957_751u64 }, "secondary": null } });
     run.feed(&notification("account/rateLimits/updated", room));
     let fx = run.take();
-    assert_eq!(
-        sent_once(&fx, "turn/start")["params"]["input"][0]["text"],
-        "after the reset"
-    );
+    let turn = sent_once(&fx, "turn/start");
+    assert_eq!(turn["params"]["input"][0]["text"], "after the reset");
+    // It's named after its action, so a restarted `maxd` knows it again.
+    let named = turn["params"]["clientUserMessageId"].as_str();
+    assert_eq!(named, Some(key(5).to_string().as_str()));
     let ended = last(&fx, &format!("codex:error:{TURN_COMMAND}"));
     assert_eq!(ended.status, ItemStatus::Completed);
     assert!(ended.completed_at.is_some());

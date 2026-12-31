@@ -50,6 +50,7 @@ use maxhq_protocol::processes::{ProcessList, ProcessSignal};
 use maxhq_protocol::project_commands::ProjectCommand;
 use maxhq_protocol::pulls::{NewPull, PullAction, PullListState};
 use maxhq_protocol::rewind::{RewindPick, RewindPlan, RewoundFiles};
+use maxhq_protocol::routing::RouteStep;
 use maxhq_protocol::run_gates::GateAnswer;
 use maxhq_protocol::secret::Secret;
 use maxhq_protocol::skills::{
@@ -446,7 +447,7 @@ pub enum Request {
     /// agent on this machine listens on or one a forward listens on here.
     OpenLocalhost { port: u16 },
     /// Changes a device's settings.
-    SetDeviceSettings { settings: DeviceSettings },
+    SetDeviceSettings { settings: Box<DeviceSettings> },
     /// Makes a container workspace for a project on the device the spec
     /// names. The workspace shows its progress in the view as it goes.
     CreateWorkspace { spec: WorkspaceSpec },
@@ -524,6 +525,13 @@ pub enum Request {
         device: DeviceId,
         project: ProjectId,
         level: Option<NotifyLevel>,
+    },
+    /// Changes the priority list a project's agents on a device go by, or
+    /// leaves it to the device's.
+    SetProjectRouting {
+        device: DeviceId,
+        project: ProjectId,
+        steps: Option<Vec<RouteStep>>,
     },
     /// How much the files a device saved around its agents' turns take.
     ReadSavedFiles { device: DeviceId },
@@ -1488,6 +1496,7 @@ pub enum Response {
     SetProjectCommands(ActionOutcome),
     FindProjectCommands(ActionOutcome),
     SetProjectNotify(ActionOutcome),
+    SetProjectRouting(ActionOutcome),
     ReadSavedFiles(ActionOutcome),
     DeleteSavedFiles(ActionOutcome),
     SetProjectHidden(ActionOutcome),
@@ -1766,6 +1775,7 @@ impl Request {
             Self::SetProjectCommands { .. } => "set_project_commands",
             Self::FindProjectCommands { .. } => "find_project_commands",
             Self::SetProjectNotify { .. } => "set_project_notify",
+            Self::SetProjectRouting { .. } => "set_project_routing",
             Self::ReadSavedFiles { .. } => "read_saved_files",
             Self::DeleteSavedFiles { .. } => "delete_saved_files",
             Self::SetProjectHidden { .. } => "set_project_hidden",
@@ -2044,6 +2054,7 @@ impl Response {
             Self::SetProjectCommands(_) => "set_project_commands",
             Self::FindProjectCommands(_) => "find_project_commands",
             Self::SetProjectNotify(_) => "set_project_notify",
+            Self::SetProjectRouting(_) => "set_project_routing",
             Self::ReadSavedFiles(_) => "read_saved_files",
             Self::DeleteSavedFiles(_) => "delete_saved_files",
             Self::SetProjectHidden(_) => "set_project_hidden",
@@ -2711,7 +2722,7 @@ impl<C: Connector> App<C> {
                 Response::OpenLocalhost
             }
             Request::SetDeviceSettings { settings } => {
-                Response::SetDeviceSettings(devices.save_settings(settings).await?)
+                Response::SetDeviceSettings(devices.save_settings(*settings).await?)
             }
             Request::CreateWorkspace { spec } => {
                 let action = ClientMessage::CreateWorkspace { key, spec };
@@ -2837,6 +2848,19 @@ impl<C: Connector> App<C> {
                     level,
                 };
                 Response::SetProjectNotify(devices.act(action).await?)
+            }
+            Request::SetProjectRouting {
+                device,
+                project,
+                steps,
+            } => {
+                let action = ClientMessage::SetProjectRouting {
+                    key,
+                    device,
+                    project,
+                    steps,
+                };
+                Response::SetProjectRouting(devices.act(action).await?)
             }
             Request::ReadSavedFiles { device } => {
                 let action = ClientMessage::ReadSavedFiles { key, device };
@@ -4890,6 +4914,8 @@ mod tests {
                 "path": "/Users/me/example-app"}),
             json!({"kind": "set_project_notify", "device": mac, "project": project,
                 "level": "needs_you"}),
+            json!({"kind": "set_project_routing", "device": mac, "project": project,
+                "steps": [{"account": "00000000-0000-0000-0000-000000000001", "effort": "high"}]}),
             json!({"kind": "read_saved_files", "device": mac}),
             json!({"kind": "delete_saved_files", "device": mac}),
             json!({"kind": "set_project_settings", "settings": {
@@ -6114,7 +6140,7 @@ mod tests {
                 }
             }
         }
-        assert_eq!(kinds.len() + mac_only.len(), 216);
+        assert_eq!(kinds.len() + mac_only.len(), 217);
         // The harness has no maxd to install or uninstall, no timeline open, no
         // listening port, no setup waiting on a host key, no GitHub
         // sign-in to merge with, no skill proposal, no link or card waiting

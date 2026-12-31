@@ -57,7 +57,7 @@ fn repo() -> String {
 }
 
 /// What each message sent to a CLI said.
-fn sent_to(holders: &FakeHolders, session: SessionId) -> Vec<String> {
+pub(super) fn sent_to(holders: &FakeHolders, session: SessionId) -> Vec<String> {
     holders
         .writes(session)
         .into_iter()
@@ -1584,6 +1584,7 @@ async fn resume_off_leaves_agents_paused_after_a_restart() {
         workflow_env_allowed: None,
         worktrees: Default::default(),
         save_large: false,
+        routing: None,
         commands: Vec::new(),
         notify: None,
     }));

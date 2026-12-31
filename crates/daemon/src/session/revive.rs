@@ -345,6 +345,7 @@ impl Manager {
         };
         hold.generation += 1;
         hold.writer = Some(connection.writer.clone());
+        hold.replays_to = connection.hello.last_seq;
         hold.holder_pid = Some(connection.hello.holder_pid);
         hold.pid = match connection.hello.child {
             ChildState::Running { pid } => Some(pid),
@@ -1039,6 +1040,12 @@ impl Manager {
         };
         held.session = None;
         held.down_since = Some(now);
+        if held.route.is_unproven() {
+            self.take_back(lead);
+        }
+        let Some(held) = self.held.get_mut(&lead) else {
+            return;
+        };
         let parked = stopping || held.paused.is_some();
         if parked {
             held.paused.get_or_insert(PauseReason::ByYou);
@@ -1080,6 +1087,7 @@ impl Manager {
             self.idle_ends.remove(&lead);
             self.notice(lead, &reason);
             self.save(lead);
+            self.route_fault(lead);
             self.publish(lead);
             return;
         };
@@ -1127,6 +1135,13 @@ impl Manager {
                 self.publish(lead);
                 continue;
             }
+            // One that just moved here takes what it was sent back, and
+            // comes back for it.
+            let moved = (self.held.get(&lead)).is_some_and(|held| held.route.is_unproven());
+            if moved {
+                self.take_back(lead);
+            }
+            let waits = moved && self.has_queued(lead);
             let Some(held) = self.held.get_mut(&lead) else {
                 continue;
             };
@@ -1138,7 +1153,8 @@ impl Manager {
             if !parked && cut.busy {
                 held.owed = Some(continue_message(&cut.items));
             }
-            if parked || held.owed.is_none() || stranded.is_some() {
+            let comes_back = held.owed.is_some() || waits;
+            if parked || !comes_back || stranded.is_some() {
                 held.resuming = false;
             } else {
                 match held.resumes.after_crash() {
@@ -1229,6 +1245,9 @@ impl Manager {
         }
         for (_, action) in waiting {
             self.result(action.key(), refused(reason.clone()), Written::default());
+        }
+        for lead in self.codex_leads(server_key) {
+            self.route_fault(lead);
         }
     }
 
@@ -1523,15 +1542,30 @@ impl Manager {
             held.resuming = false;
         }
         self.save(lead);
+        self.route_fault(lead);
         self.publish(lead);
     }
 
-    /// Too many resumes made no progress, so the agent waits for you.
+    /// Too many resumes made no progress, so the agent waits for you. One
+    /// that got nothing done since a move along its priority list goes on
+    /// with another step first.
     pub(super) fn pause_no_progress(&mut self, lead: AgentId) {
         let id = AttentionId::generate();
         let Some(held) = self.held.get_mut(&lead) else {
             return;
         };
+        if held.route.is_unproven() {
+            held.resuming = false;
+            held.fault = Some(format!("{} kept stopping there", held.vendor().name()));
+            if self.route_fault(lead) {
+                self.publish(lead);
+                return;
+            }
+        }
+        let Some(held) = self.held.get_mut(&lead) else {
+            return;
+        };
+        held.fault = None;
         held.paused = Some(PauseReason::ResumesMadeNoProgress);
         held.resuming = false;
         let old = held.notice.replace(id);
@@ -1649,6 +1683,7 @@ impl Manager {
                     && which(&item.id)
                     && !self.memory.waits(lead, &item.id)
                     && !self.cli_keeps(lead, &item.id)
+                    && !self.switches.may_be_there(lead, &item.id)
             })
             .cloned()
             .collect();
@@ -1674,6 +1709,8 @@ impl Manager {
                 warn!(agent = %lead, "dropped a queued message naming files outside the container");
                 continue;
             }
+            let key = internal_key();
+            self.switches.sending(key, lead, &item, self.clock.wall());
             let ItemBody::UserMessage {
                 text,
                 refs,
@@ -1694,8 +1731,7 @@ impl Manager {
                     }
                 })
                 .collect();
-            let key = internal_key();
-            self.internal.insert(key, Internal::Plain);
+            self.internal.insert(key, Internal::Queued);
             self.work.push_back((
                 Target::Agent(lead),
                 Action::Send {
@@ -1709,6 +1745,8 @@ impl Manager {
             ));
             sent = true;
         }
+        // Stored before any goes, so a restart knows which did.
+        self.save(lead);
         sent
     }
 
@@ -1835,6 +1873,7 @@ impl Manager {
                     .or_insert_with(|| Server::new(login));
             }
             let queued = std::mem::take(&mut held.queued);
+            let going = std::mem::take(&mut held.going);
             let timeline = self.timeline_mut(id);
             // The messages you queued are only MaxHQ's until they're sent,
             // so they come back from the stored agent, onto the end of its
@@ -1847,6 +1886,11 @@ impl Manager {
                 if !timeline.contains(&item.id) {
                     timeline.apply(TimelineEvent::Upsert { item });
                 }
+            }
+            if !going.is_empty() {
+                // Codex says whether it has them once it loads the thread.
+                held.resuming |= held.vendor() == Vendor::Codex && held.paused.is_none();
+                self.switches.restore_going(id, going);
             }
             if held.paused == Some(PauseReason::ResumesMadeNoProgress)
                 && let Some(notice) = held.notice
@@ -1862,6 +1906,7 @@ impl Manager {
         self.restore_env_cards();
         self.restore_task_cards();
         self.restore_switches();
+        self.restore_routes();
         // Each timeline is read off the loop, a few at a time, so a long
         // one doesn't sit in memory beside every other. Holders wait for
         // their agents' timelines, so a CLI that died while `maxd` was down

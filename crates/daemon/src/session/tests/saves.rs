@@ -672,6 +672,7 @@ async fn the_settings_say_whether_how_much_and_for_how_long() {
         workflow_env_allowed: None,
         worktrees: Default::default(),
         save_large: true,
+        routing: None,
         commands: Vec::new(),
         notify: None,
     }));

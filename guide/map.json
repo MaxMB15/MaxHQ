@@ -713,6 +713,7 @@
         "Commit author",
         "Allowed commands",
         "Hooks, CI and task files",
+        "Priority list",
         "Commands",
         "Name",
         "Command",
@@ -796,6 +797,20 @@
         "Snooze at the limit"
       ],
       "title": "Usage limits"
+    },
+    {
+      "id": "settings/device/priority-list",
+      "link": "maxhq://device/{device}/priority-list",
+      "terms": [
+        "Use a priority list",
+        "Add a step",
+        "Leave some of the week unused",
+        "Stay at least",
+        "Room to go back",
+        "Moves a day",
+        "Tell me when an agent moves"
+      ],
+      "title": "Priority list"
     },
     {
       "id": "settings/device/settling",

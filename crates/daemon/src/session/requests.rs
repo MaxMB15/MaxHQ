@@ -28,7 +28,7 @@ use maxhq_protocol::model::{
     Vendor, WorkspaceLocation,
 };
 use maxhq_protocol::state::{Change, Entity, EntityKey, Seq};
-use maxhq_protocol::switching::SwitchChange;
+use maxhq_protocol::switching::{SwitchAsk, SwitchChange};
 use maxhq_protocol::timeline::{
     AttachmentRef, Delivery, ItemBody, ItemId, ItemStatus, TimelineEvent, TimelineUpdate,
 };
@@ -45,6 +45,7 @@ use super::queued_switch::waits_for_switch;
 use super::reach::read_only;
 use super::reads::{ReadKind, Reader, Source, Subagent};
 use super::revive::{AgentSpawn, Cli};
+use super::routing::Route;
 use super::timeline::MAX_PAGE;
 use super::vendors::{full_access_relaunches, speaks_acp, takes_effort};
 use super::{is_queued, refused, Input, Manager};
@@ -334,6 +335,7 @@ impl Manager {
             | ClientMessage::SetProjectSaving { .. }
             | ClientMessage::SetProjectCommands { .. }
             | ClientMessage::SetProjectNotify { .. }
+            | ClientMessage::SetProjectRouting { .. }
             | ClientMessage::CloneFolder { .. }
             | ClientMessage::CloneUrl { .. }
             | ClientMessage::CloneCancel { .. }
@@ -614,7 +616,9 @@ impl Manager {
                 ..
             } if self.takes_as_switch(agent, Some(&model)) => {
                 let model = Some(model);
-                Some(self.queue_switch(agent, SwitchChange::Model { model, account }))
+                let change = SwitchChange::Model { model, account };
+                let outcome = self.queue_switch(agent, change);
+                Some(self.picked_if(agent, true, outcome))
             }
             ClientMessage::SetEffort { agent, effort, .. } if self.takes_as_switch(agent, None) => {
                 let effort = effort.or_else(|| {
@@ -623,15 +627,33 @@ impl Manager {
                 });
                 Some(self.queue_switch(agent, SwitchChange::Effort { effort }))
             }
-            ClientMessage::SwitchAgent { agent, ask, .. } => Some(self.switch_agent(agent, ask)),
+            ClientMessage::SwitchAgent { agent, ask, .. } => {
+                // A model you pick, or a move along the priority list you
+                // take back, has the agent stay where you want it.
+                let moving = self.moving_line(agent).is_some();
+                let picks = match &ask {
+                    SwitchAsk::Queue {
+                        change: SwitchChange::Model { model, .. },
+                    } => model.is_some() || moving,
+                    SwitchAsk::Cancel => moving,
+                    _ => false,
+                };
+                let outcome = self.switch_agent(agent, ask);
+                Some(self.picked_if(agent, picks, outcome))
+            }
             ClientMessage::SetModel {
                 agent,
                 model,
                 account: Some(account),
                 ..
-            } if self.moves(agent, account) => Some(self.switch_vendor(agent, account, model)),
+            } if self.moves(agent, account) => {
+                let outcome = self.switch_vendor(agent, account, model);
+                Some(self.picked_if(agent, true, outcome))
+            }
             ClientMessage::SetModel { agent, model, .. } => {
-                self.route(key, agent, Ask::Model(model))
+                // One its CLI has to take first counts once it did.
+                let outcome = self.route(key, agent, Ask::Model(model));
+                outcome.map(|outcome| self.picked_if(agent, true, outcome))
             }
             ClientMessage::SetEffort { agent, effort, .. } => {
                 self.route(key, agent, Ask::Effort(effort))
@@ -891,13 +913,26 @@ impl Manager {
             Ok(folder) => folder,
             Err(reason) => return Some(refused(reason)),
         };
-        let (info, found) = match self.prepare(&spec, folder) {
-            Ok(prepared) => prepared,
-            Err(reason) => return Some(refused(reason)),
-        };
         // Only your request to the dispatcher starts an agent in its
         // folder, and that agent is the dispatcher.
         let dispatcher = self.dispatcher.starting == Some(key);
+        // A grant is checked for what was asked. The list keeps to it.
+        let asked = spec.origin.is_some().then(|| spec.clone());
+        let place = match (&spec.place, &folder) {
+            (AgentPlace::Workspace { workspace }, _) => Some(*workspace),
+            (AgentPlace::Folder { .. }, folder) => folder.as_ref().map(|(_, at)| *at),
+        };
+        // One that moves here from another device goes where you said.
+        let follows = !dispatcher && !self.moves.arrives(key);
+        let (spec, route) = match place.filter(|_| follows) {
+            Some(workspace) => self.route_start(spec, workspace),
+            None => (spec, Route::default()),
+        };
+        let (mut info, found) = match self.prepare(&spec, folder) {
+            Ok(prepared) => prepared,
+            Err(reason) => return Some(refused(reason)),
+        };
+        info.route = route;
         if !dispatcher && self.in_dispatcher_folder(info.workspace, info.guest, &info.cwd) {
             return Some(refused(super::dispatcher::OWN_FOLDER));
         }
@@ -910,7 +945,8 @@ impl Manager {
         let once = self.agent_tools.start_once.remove(&key);
         if let Some(origin) = &spec.origin
             && !once
-            && let Err(reason) = self.still_allowed(origin, &spec, info.workspace)
+            && let Err(reason) =
+                self.still_allowed(origin, asked.as_ref().unwrap_or(&spec), info.workspace)
         {
             return Some(refused(reason));
         }
@@ -1197,6 +1233,7 @@ impl Manager {
                 }),
                 asked_title: asked_title(spec),
                 origin: spec.origin.as_deref().copied(),
+                route: Route::default(),
             },
             found,
         ))
@@ -1932,6 +1969,7 @@ impl Manager {
             title: found.title.clone(),
             asked_title: None,
             origin: None,
+            route: Route::default(),
         };
         Ok(Held::new(found, info, session))
     }
@@ -2431,6 +2469,7 @@ impl Manager {
         // Turning Cursor usage on or off shows now, not at the next check.
         let recheck = settings.cursor_usage != before.cursor_usage;
         let every_project = settings.every_project != before.every_project;
+        let reroute = settings.routing != before.routing;
         let recompact = settings.claude_compact_at != before.claude_compact_at
             || settings.codex_compact_at != before.codex_compact_at;
         self.hub.apply([Change::Upsert {
@@ -2438,6 +2477,9 @@ impl Manager {
         }]);
         if every_project {
             self.show_projects();
+        }
+        if reroute {
+            self.routes_stale();
         }
         if recheck {
             self.hub.send(Command::RefreshUsage(None));

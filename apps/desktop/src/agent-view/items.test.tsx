@@ -280,6 +280,18 @@ const SAMPLES: Record<ItemBody["kind"], [ItemBody, string | RegExp, ItemStatus?]
 		"Context handoff pending",
 		"pending",
 	],
+	routed: [
+		{
+			kind: "routed",
+			moved: {
+				from: { account: "gone", vendor: "claude" },
+				to: { account: "gone-too", vendor: "codex" },
+				reason: { why: "used_up", limit: { window_minutes: 10_080 } },
+			},
+			back_at: null,
+		},
+		"Claude's weekly limit is used up, so Codex goes on.",
+	],
 	new_session: [{ kind: "new_session" }, "New session, for a scheduled task's run"],
 	fork: [
 		{ kind: "fork", from: "agent-gone", title: "Fix the login" },

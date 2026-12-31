@@ -84,9 +84,10 @@ pub struct Outgoing {
 }
 
 impl Outgoing {
-    /// A new message with a fresh local ID.
+    /// A new message, whose local ID comes from its action's `key`, so a
+    /// restarted `maxd` finds it on the timeline, or a fresh one.
     pub fn new(message: Message, key: Option<IdempotencyKey>, at: Timestamp) -> Self {
-        let client_id = uuid::Uuid::now_v7().to_string();
+        let client_id = key.map_or_else(uuid::Uuid::now_v7, |key| key.0).to_string();
         Self {
             local: items::local_id(&client_id),
             client_id,

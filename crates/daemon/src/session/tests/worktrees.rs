@@ -66,6 +66,7 @@ impl Harness {
                 ..ProjectWorktrees::default()
             },
             save_large: false,
+            routing: None,
             commands: Vec::new(),
             notify: None,
         }));
@@ -302,6 +303,7 @@ async fn a_start_that_couldnt_fetch_says_so_unless_the_setting_is_off() {
 
     let settings = DeviceSettings {
         fetch_worktrees: false,
+        routing: Default::default(),
         ..match h.hub.get(&EntityKey::DeviceSettings(h.host.id)) {
             Some(Entity::DeviceSettings(settings)) => settings,
             other => panic!("no settings: {other:?}"),

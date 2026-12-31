@@ -733,13 +733,25 @@ const usagePopover = (now: Timestamp): TimelineItem[] => {
 	);
 	s.add(
 		{
+			kind: "routed",
+			moved: {
+				from: { account: "acct-codex-mac", vendor: "codex", model: "gpt-5.5" },
+				to: { account: "acct-claude-mac", vendor: "claude" },
+				reason: { why: "used_up", limit: { window_minutes: 300 } },
+			},
+			back_at: now + 2 * HOUR,
+		},
+		{ gap: 20 * SEC }
+	);
+	s.add(
+		{
 			kind: "handoff",
 			from_vendor: "codex",
 			from_model: "gpt-5.5",
 			to_vendor: "claude",
 			to_model: null,
 		},
-		{ gap: 20 * SEC }
+		{ gap: SEC }
 	);
 
 	s.turn();
@@ -882,13 +894,28 @@ const hdrToneMapping = (now: Timestamp): TimelineItem[] => {
 	// The question went to Claude, and the work to Codex.
 	s.add(
 		{
+			kind: "routed",
+			moved: {
+				from: { account: "acct-claude-mac", vendor: "claude", model: "Sonnet" },
+				to: { account: "acct-codex-mac", vendor: "codex" },
+				reason: {
+					why: "used_up",
+					limit: { window_minutes: 10_080, resets_at: now + 2 * DAY },
+				},
+			},
+			back_at: now + 2 * DAY,
+		},
+		{ gap: 5 * MIN }
+	);
+	s.add(
+		{
 			kind: "handoff",
 			from_vendor: "claude",
 			from_model: "sonnet",
 			to_vendor: "codex",
 			to_model: null,
 		},
-		{ gap: 5 * MIN }
+		{ gap: SEC }
 	);
 	s.turn(MIN);
 	s.add(you("Yes, auto by default. Put it under Playback."));

@@ -126,6 +126,11 @@ pub(super) struct Moves {
 }
 
 impl Moves {
+    /// Whether the start `key` asks for is an agent that moves here.
+    pub(super) fn arrives(&self, key: IdempotencyKey) -> bool {
+        matches!(self.waiting.get(&key), Some(Waiting::Arrive { .. }))
+    }
+
     /// No moves yet, with the work of those to come kept in `works`.
     pub(super) fn new(works: Works) -> Self {
         Self {

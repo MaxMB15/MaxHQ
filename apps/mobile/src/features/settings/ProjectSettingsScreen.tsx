@@ -25,6 +25,7 @@ import { KeyboardScreen } from "../../ui/KeyboardScreen";
 import { Muted } from "../devices/section";
 import { ProjectSavedFiles } from "./device-saved-files";
 import { ProjectDevice } from "./project-device";
+import { ProjectPriorityList } from "./priority-list";
 import { ProjectWorktrees } from "./project-worktrees";
 
 export const ProjectSettingsScreen = ({ navigation, route }: ScreenProps<"ProjectSettings">) => {
@@ -57,6 +58,16 @@ export const ProjectSettingsScreen = ({ navigation, route }: ScreenProps<"Projec
 						/>
 					</Card>
 				) : null}
+				{/* Above the device's card, which the first thing kept there brings in. */}
+				{[...new Set([...worktreeDevices(view, id), ...devices])].map((device) => (
+					<ProjectPriorityList
+						key={device}
+						project={id}
+						device={device}
+						view={view}
+						now={now}
+					/>
+				))}
 				{!project ? (
 					<Muted>{t("That project is gone.")}</Muted>
 				) : devices.length === 0 ? (

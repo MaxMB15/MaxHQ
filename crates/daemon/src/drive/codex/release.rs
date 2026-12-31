@@ -29,20 +29,24 @@ impl CodexServer {
         };
         let lead = family.iter().find(|thread| thread.agent == agent);
         if self.phase != Phase::Ready || lead.is_none_or(|lead| lead.stopped) {
-            return kept(CliKeeper::Other, "its thread isn't loaded");
+            return Some(Keeper::waiting("its thread isn't loaded"));
         }
         if !self.tool_calls.is_empty() {
-            return kept(CliKeeper::Other, "a call to MaxHQ's tools runs");
+            // It may be another thread's: a turn of this one shows as one.
+            return Some(Keeper::waiting("a call to MaxHQ's tools runs"));
         }
         let ids: Vec<&str> = family.iter().map(|thread| thread.id.as_str()).collect();
         if (self.prompts.values()).any(|prompt| ids.contains(&prompt.thread.as_str())) {
             return kept(CliKeeper::Prompt, "a prompt waits on you");
         }
-        if let Some(busy) = family.iter().find(|thread| !idle(thread)) {
+        if let Some(busy) = family.iter().find(|thread| works(thread)) {
             return match busy.agent == agent {
                 true => kept(CliKeeper::Turn, "a turn, message or command is under way"),
                 false => kept(CliKeeper::SubAgent, "a sub-agent of its runs"),
             };
+        }
+        if family.iter().any(|thread| !idle(thread)) {
+            return Some(Keeper::waiting("it waits out a usage limit"));
         }
         let asked = |call: &Call| call.thread().is_some_and(|thread| ids.contains(&thread));
         if self.rpc.waiting(asked) {
@@ -153,12 +157,17 @@ impl CodexServer {
 
 /// Whether nothing of a thread's is under way.
 fn idle(thread: &Thread) -> bool {
-    !thread.busy()
-        && !thread.resuming
-        && !thread.interrupt_wanted
-        && thread.limited.is_none()
-        && thread.queue.is_empty()
-        && thread.sent.is_empty()
-        && thread.steers.is_empty()
-        && thread.open.is_empty()
+    !works(thread) && thread.limited.is_none() && thread.queue.is_empty()
+}
+
+/// Whether a thread does something: more than waiting for a usage limit to
+/// reset, with what you queued meanwhile.
+fn works(thread: &Thread) -> bool {
+    thread.busy()
+        || (thread.limited.is_none() && !thread.queue.is_empty())
+        || thread.resuming
+        || thread.interrupt_wanted
+        || !thread.sent.is_empty()
+        || !thread.steers.is_empty()
+        || !thread.open.is_empty()
 }

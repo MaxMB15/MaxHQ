@@ -54,6 +54,10 @@ impl ClaudeSession {
             };
             return kept(by, &format!("a call to {} hasn't ended", tool.name));
         }
+        if self.scheduled() {
+            let what = "a wakeup or cron job it set is still to fire";
+            return kept(CliKeeper::Schedule, what);
+        }
         // A reply only reads the CLI's state back, which the next start
         // reads again, unless an action of yours waits on it.
         if self.ours.values().any(|ours| ours.key().is_some())
@@ -64,11 +68,7 @@ impl ClaudeSession {
             return kept(CliKeeper::Message, "a message or action is under way");
         }
         if self.wait.is_some() {
-            return kept(CliKeeper::Other, "it waits out a usage limit");
-        }
-        if self.scheduled() {
-            let what = "a wakeup or cron job it set is still to fire";
-            return kept(CliKeeper::Schedule, what);
+            return Some(Keeper::waiting("it waits out a usage limit"));
         }
         None
     }

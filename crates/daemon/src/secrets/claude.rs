@@ -193,6 +193,8 @@ impl Secrets {
         );
         let shown = Account {
             origin: Some(token.origin),
+            // Only a plan gives setup-tokens.
+            by_use: Some(false),
             ..shown
         };
         self.publish(credential, shown);

@@ -29,6 +29,7 @@ import {
 } from "@maxhq/shared/agent-view/rewind";
 import { canFinish, FILES_WORDS } from "@maxhq/shared/agent-view/rewind-files";
 import { rewindNote, rewindTitle } from "@maxhq/shared/agent-view/rewind-words";
+import { routedLine } from "@maxhq/shared/agent-view/route";
 import type { TimelineItem, Vendor } from "@maxhq/shared/bindings";
 import { quoteInbox } from "@maxhq/shared/pills/quote-inbox";
 import { formatTokens } from "@maxhq/shared/status/format";
@@ -45,6 +46,7 @@ import {
 	CircleStop,
 	History,
 	Info,
+	ListOrdered,
 	RotateCcw,
 	Shrink,
 	Split,
@@ -174,6 +176,22 @@ export const HandoffRow = ({ item }: { item: ItemOf<"handoff"> }) => {
 			{" → "}
 			<HandoffEnd vendor={item.to_vendor} model={item.to_model} />
 		</Divider>
+	);
+};
+
+/** Where the agent moved along its priority list, and why. */
+export const RoutedRow = ({ item }: { item: ItemOf<"routed"> }) => {
+	useI18n();
+	const line = useView((s) => routedLine(item, s.view));
+	return (
+		<View style={styles.notice}>
+			<View style={styles.mark}>
+				<ListOrdered size={14} strokeWidth={1.9} color={color.mutedForeground} />
+			</View>
+			<Text selectable style={styles.noticeText}>
+				{line}
+			</Text>
+		</View>
 	);
 };
 

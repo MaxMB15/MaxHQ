@@ -57,6 +57,7 @@ impl Manager {
             self.wait_for(lead, Later::Dispatch(target, Box::new(action)));
             return;
         }
+        self.route_before(lead, &action);
         let Some(action) = self.behind_switch(lead, action) else {
             return;
         };
@@ -581,6 +582,7 @@ impl Manager {
                 && !held.resumes.progress
             {
                 held.resumes.progress = true;
+                held.route.proven();
                 self.mark_dirty(lead);
             }
         }
@@ -820,6 +822,7 @@ impl Manager {
         }
         self.forget_task_cards(lead);
         self.switches.forget(lead);
+        self.routes.forget(lead);
         self.forget_mcp(lead);
         self.dirty.remove(&lead);
         self.forget_restricted(lead);
@@ -860,6 +863,9 @@ impl Manager {
             self.finish(key, Outcome::Answer(answer));
             return;
         }
+        // What a driver took shows on the timeline, whether it got through
+        // to the CLI or not.
+        let shown = written.failed && matches!(outcome, ActionOutcome::Done);
         let outcome = match outcome {
             ActionOutcome::Done | ActionOutcome::Started { .. } if written.failed => {
                 refused("couldn't reach the agent's process")
@@ -893,6 +899,7 @@ impl Manager {
                         }
                         held.resuming = false;
                         self.save(lead);
+                        self.route_fault(lead);
                         self.publish(lead);
                     }
                     self.fresh_due(lead);
@@ -908,6 +915,7 @@ impl Manager {
                         warn!(?outcome, "an action maxd sent on its own failed");
                     }
                 }
+                Internal::Queued => self.queued_sent(key, &outcome, shown),
                 // The agent stays settled either way.
                 Internal::Stop(lead) => {
                     if ok {
@@ -935,7 +943,11 @@ impl Manager {
                 }
             }
             Some((lead, after)) if ok => {
+                let picks = matches!(after, After::Model(_));
                 self.record_after(lead, after);
+                if picks {
+                    self.picked(lead);
+                }
                 outcome
             }
             _ => outcome,
@@ -967,6 +979,7 @@ impl Manager {
             }
             After::Sent => {
                 self.message_sent(lead);
+                self.resend_queue(lead);
                 return;
             }
             // What deletes it comes in `deleted`.
@@ -978,6 +991,7 @@ impl Manager {
         }
         self.save(lead);
         self.publish(lead);
+        self.show_route(lead);
         if stopped {
             self.settled_worktree(lead);
         }

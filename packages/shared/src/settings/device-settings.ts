@@ -66,6 +66,7 @@ import { knowsMissingAccess } from "./missing-access";
 import { makesPlaces } from "../agent-access/move-place";
 import { checksMoves, moveLimitsOf, sameMoveLimits } from "./move-limits";
 import { filledPictures, keepsPictureSettings, samePictures } from "./pictures";
+import { filledRouting, routesAgents, sameRouting } from "./priority-list";
 import { deviceDefault } from "./permission";
 import { knowsEveryProject } from "./every-project";
 import { knowsReadRights } from "./read-rights";
@@ -151,6 +152,7 @@ export const deviceSettingsOf = (view: ViewState, device: DeviceId): DeviceField
 		reset_notes: kept?.reset_notes ?? [],
 		fetch_worktrees: kept?.fetch_worktrees ?? true,
 		notify: filledNotify(kept?.notify),
+		routing: filledRouting(kept?.routing),
 	};
 };
 
@@ -207,6 +209,7 @@ export const sameDeviceFields = (a: DeviceFields, b: DeviceFields): boolean =>
 	sameCliUpdates(a.cli_updates, b.cli_updates) &&
 	sameResetNotes(a.reset_notes, b.reset_notes) &&
 	sameNotify(a.notify, b.notify) &&
+	sameRouting(a.routing, b.routing) &&
 	sameActionSettings(filledActionSettings(a.actions), filledActionSettings(b.actions)) &&
 	sameRunGateSettings(filledRunGateSettings(a.run_gates), filledRunGateSettings(b.run_gates)) &&
 	sameGitlabSettings(filledGitlabSettings(a.gitlab), filledGitlabSettings(b.gitlab)) &&
@@ -393,6 +396,8 @@ export type SettingsWhy = {
 	readonly repeatAlerts: string | null;
 	/** Which agents notify you, which needs a `maxd` that settles it. */
 	readonly notify: string | null;
+	/** The priority list, which needs a `maxd` that moves agents along one. */
+	readonly routing: string | null;
 	/** How GitLab projects' containers get tokens, which needs a `maxd` that makes them. */
 	readonly containerTokens: string | null;
 	/** The files saved around agents' turns, which an older `maxd` saves none of. */
@@ -463,6 +468,7 @@ export const settingsWhy = (
 		moves: tooOld(checksMoves(view, device), true),
 		repeatAlerts: tooOld(knowsRepeatAlerts(view, device), false),
 		notify: tooOld(settlesNotify(view, device), true),
+		routing: tooOld(routesAgents(view, device), true),
 		containerTokens: tooOld(makesContainerTokens(view, device), true),
 		savedFiles: tooOld(savesFiles(view, device), true),
 		cleanUp: tooOld(cleansUp(view, device), true),

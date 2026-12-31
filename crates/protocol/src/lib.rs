@@ -63,6 +63,7 @@ pub mod project_commands;
 pub mod pulls;
 mod raw;
 pub mod rewind;
+pub mod routing;
 pub mod run_gates;
 pub mod saves;
 pub mod schema;
@@ -108,7 +109,7 @@ pub use secret::Secret;
 
 /// Protocol version this build speaks. Bump it for any change a peer on the
 /// previous version can't read.
-pub const PROTOCOL_VERSION: u32 = 135;
+pub const PROTOCOL_VERSION: u32 = 136;
 
 /// Oldest protocol version this build still speaks.
 pub const OLDEST_PROTOCOL_VERSION: u32 = 20;

@@ -2808,6 +2808,7 @@ fn action_targets(merge: &Merge, action: &ClientMessage) -> Result<Vec<Target>, 
         | ClientMessage::SetProjectCommands { device, .. }
         | ClientMessage::FindProjectCommands { device, .. }
         | ClientMessage::SetProjectNotify { device, .. }
+        | ClientMessage::SetProjectRouting { device, .. }
         | ClientMessage::ReadSavedFiles { device, .. }
         | ClientMessage::DeleteSavedFiles { device, .. } => device_targets(merge, *device),
         ClientMessage::RevokePhoneSession { session, .. } => {
@@ -4102,6 +4103,7 @@ pub(crate) mod tests {
             model_server: None,
             reset_notice: None,
             models_version: None,
+            by_use: None,
         })
     }
 
@@ -4707,6 +4709,7 @@ pub(crate) mod tests {
             attachment_days: 90,
             reset_notes: Vec::new(),
             fetch_worktrees: true,
+            routing: Default::default(),
             notify: Default::default(),
         }
     }
@@ -4873,6 +4876,7 @@ pub(crate) mod tests {
                 attachment_days: 90,
                 reset_notes: Vec::new(),
                 fetch_worktrees: true,
+                routing: Default::default(),
                 notify: Default::default(),
             }),
         };
@@ -5040,6 +5044,7 @@ pub(crate) mod tests {
                 workflow_env_allowed: None,
                 worktrees: Default::default(),
                 save_large: false,
+                routing: None,
                 commands: Vec::new(),
                 notify: None,
             },

@@ -28,6 +28,7 @@ use maxhq_protocol::context::{GitItemKind, GitItemState, InlineRef, REF_MARK};
 use maxhq_protocol::find::AgentExcerpt;
 use maxhq_protocol::ids::AgentId;
 use maxhq_protocol::model::Vendor;
+use maxhq_protocol::routing::RouteEnd;
 use maxhq_protocol::timeline::{
     AttachmentRef, Delivery, FileOp, ItemBody, ItemStatus, TimelineItem, TodoState, WebAction,
 };
@@ -606,6 +607,24 @@ fn steps_of(body: &ItemBody, status: ItemStatus) -> Vec<String> {
                 "Moved from {} to {}, carrying the conversation over.",
                 name(from_vendor, *from_local),
                 name(to_vendor, *to_local)
+            ))
+        }
+        ItemBody::Routed { moved, .. } => {
+            let name = |end: &RouteEnd| {
+                let who = if end.local {
+                    "Local"
+                } else {
+                    end.vendor.name()
+                };
+                match &end.model {
+                    Some(model) => format!("{who} ({model})"),
+                    None => who.to_owned(),
+                }
+            };
+            line(format!(
+                "Moved from {} to {} along the user's priority list.",
+                name(&moved.from),
+                name(&moved.to)
             ))
         }
         ItemBody::Fork { title, .. } => line(format!("Forked from \"{title}\" here.")),

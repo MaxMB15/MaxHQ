@@ -1210,6 +1210,44 @@
       ]
     },
     {
+      "description": "Changes the priority list a project's agents on the device go by, in\n[`ProjectSettings::routing`]. Since [`ROUTING_SINCE`].",
+      "type": "object",
+      "properties": {
+        "device": {
+          "description": "The device that keeps it.",
+          "$ref": "#/$defs/DeviceId"
+        },
+        "key": {
+          "description": "Makes a resend after a dropped connection safe.",
+          "$ref": "#/$defs/IdempotencyKey"
+        },
+        "project": {
+          "description": "The project.",
+          "$ref": "#/$defs/ProjectId"
+        },
+        "steps": {
+          "description": "The steps, empty for no list, or none for the device's list.",
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "$ref": "#/$defs/RouteStep"
+          }
+        },
+        "type": {
+          "type": "string",
+          "const": "set_project_routing"
+        }
+      },
+      "required": [
+        "type",
+        "key",
+        "device",
+        "project"
+      ]
+    },
+    {
       "description": "Asks how much the files a device saved around its agents' turns take.\nThe outcome is [`ActionOutcome::SavedFiles`]. A resend looks again.\nSince [`SAVED_FILES_SINCE`].",
       "type": "object",
       "properties": {
@@ -14492,6 +14530,24 @@
           ]
         },
         {
+          "description": "See [`DeviceSettings::routing`].",
+          "type": "object",
+          "properties": {
+            "field": {
+              "type": "string",
+              "const": "routing"
+            },
+            "value": {
+              "description": "What they become.",
+              "$ref": "#/$defs/RoutingSettings"
+            }
+          },
+          "required": [
+            "field",
+            "value"
+          ]
+        },
+        {
           "description": "See [`DeviceSettings::fetch_worktrees`].",
           "type": "object",
           "properties": {
@@ -14803,6 +14859,10 @@
           "default": 24,
           "maximum": 65535,
           "minimum": 0
+        },
+        "routing": {
+          "description": "The priority list this device's agents go by, and its rules. A\n`maxd` from before [`crate::message::ROUTING_SINCE`] leaves it out\nand moves no agent.",
+          "$ref": "#/$defs/RoutingSettings"
         },
         "run_gates": {
           "description": "Whether this device watches for runs that wait on your review, how\noften it looks, and which repositories it leaves out. A `maxd` from\nbefore [`crate::message::RUN_GATES_SINCE`] leaves it out, which\nreads as the defaults.",
@@ -16230,6 +16290,16 @@
             }
           ]
         },
+        "routing": {
+          "description": "The priority list you gave the agent itself, empty for no list, or\nnone for its project's or its device's. A `maxd` from before\n[`crate::message::ROUTING_SINCE`] leaves it out.",
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "$ref": "#/$defs/RouteStep"
+          }
+        },
         "settled": {
           "description": "Set while the agent is settled: out of the active list, and for an\nagent MaxHQ holds, with its process stopped.",
           "anyOf": [
@@ -16556,6 +16626,29 @@
                   "type": "null"
                 }
               ]
+            }
+          },
+          "required": [
+            "change"
+          ]
+        },
+        {
+          "description": "Sets [`Inbox::routing`]. A `maxd` before\n[`crate::message::ROUTING_SINCE`] refuses it.",
+          "type": "object",
+          "properties": {
+            "change": {
+              "type": "string",
+              "const": "routing"
+            },
+            "steps": {
+              "description": "The steps, empty for no list, or none for the project's or the\ndevice's list.",
+              "type": [
+                "array",
+                "null"
+              ],
+              "items": {
+                "$ref": "#/$defs/RouteStep"
+              }
             }
           },
           "required": [
@@ -21104,6 +21197,16 @@
           "description": "A-11. On unless you turn it off.",
           "type": "boolean"
         },
+        "routing": {
+          "description": "The priority list this project's agents go by, empty for no list, or\nnone for the device's. Only\n[`crate::message::ClientMessage::SetProjectRouting`] changes it, and\n`maxd` ignores what a client sends here.",
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "$ref": "#/$defs/RouteStep"
+          }
+        },
         "save_large": {
           "description": "Whether the device saves the files of this project's checkouts around\nits agents' turns however many there are, rather than only up to\n[`crate::saves::SavedFilesSettings::max_files`]. Only\n[`crate::message::ClientMessage::SetProjectSaving`] changes it, and\n`maxd` ignores what a client sends here. Left out, it reads as off.",
           "type": "boolean"
@@ -23451,6 +23554,97 @@
         }
       ]
     },
+    "RouteStep": {
+      "description": "One step of a priority list.",
+      "type": "object",
+      "properties": {
+        "account": {
+          "description": "The account to run under, on the list's device.",
+          "$ref": "#/$defs/AccountId"
+        },
+        "by_use": {
+          "description": "Whether you put it here knowing that it costs money by use, as a\ncloud service's model does. No agent goes to such a step without it.",
+          "type": "boolean"
+        },
+        "effort": {
+          "description": "The effort level to run at, or none for the device's default for the\naccount's vendor.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "model": {
+          "description": "A [`crate::model::ModelChoice::id`] of that account's, or none for\nits default model.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "spare": {
+          "description": "Whether agents go here only for what would go unused: while less of\neach limit of a day or longer is used than of its time is gone. One\nthat's here stays until the limit is reached.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "account"
+      ]
+    },
+    "RoutingSettings": {
+      "description": "A device's priority list, and the rules every list on it goes by.",
+      "type": "object",
+      "properties": {
+        "keep_percent": {
+          "description": "How much of each limit of a day or longer to leave unused, in\npercent. A step at its share counts as used up while another has\nmore. 0 uses all of it.",
+          "type": "integer",
+          "format": "uint8",
+          "default": 0,
+          "maximum": 255,
+          "minimum": 0
+        },
+        "moves_a_day": {
+          "description": "The most moves in 24 hours an agent makes that it doesn't have to.\nOne at its limit always moves.",
+          "type": "integer",
+          "format": "uint8",
+          "default": 6,
+          "maximum": 255,
+          "minimum": 0
+        },
+        "notify": {
+          "description": "Whether you get a notification when an agent moves.",
+          "type": "boolean",
+          "default": false
+        },
+        "on": {
+          "description": "Whether the device's agents go by priority lists at all. Off, which\nis the default, leaves every agent on what it runs.",
+          "type": "boolean",
+          "default": false
+        },
+        "room_percent": {
+          "description": "How much room a higher step needs before an agent goes back to it,\nin percent of each of its limits. A long conversation needs more.",
+          "type": "integer",
+          "format": "uint8",
+          "default": 20,
+          "maximum": 255,
+          "minimum": 0
+        },
+        "stay_minutes": {
+          "description": "How long an agent stays on a step before it goes back to a higher\none, in minutes.",
+          "type": "integer",
+          "format": "uint16",
+          "default": 30,
+          "maximum": 65535,
+          "minimum": 0
+        },
+        "steps": {
+          "description": "The steps, first choice first, or empty for none.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/RouteStep"
+          }
+        }
+      }
+    },
     "Run": {
       "description": "One run of a task.",
       "type": "object",
@@ -24694,6 +24888,37 @@
           "required": [
             "ask",
             "go_on"
+          ]
+        },
+        {
+          "description": "Keeps the agent on what it runs now, whatever its priority list\nsays, and takes back a move along the list that waits. Since\n[`crate::message::ROUTING_SINCE`].",
+          "type": "object",
+          "properties": {
+            "ask": {
+              "type": "string",
+              "const": "stay"
+            }
+          },
+          "required": [
+            "ask"
+          ]
+        },
+        {
+          "description": "Has the agent go by its priority list again. Since\n[`crate::message::ROUTING_SINCE`].",
+          "type": "object",
+          "properties": {
+            "ask": {
+              "type": "string",
+              "const": "follow"
+            },
+            "now": {
+              "description": "Whether it goes to the first step with room now, once its turn\nends, rather than when the list would move it by itself.",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "ask",
+            "now"
           ]
         }
       ]

@@ -34,6 +34,7 @@ import { NOT_OFFERED } from "../agent-view/controls";
 import { chooseDevice, PLACEMENT_WEIGHT } from "../fleet/balance";
 import { baseProblem, branchProblem, folderClash } from "./branch";
 import { agentOfAccount } from "../settings/acp-agents";
+import { listFor } from "../settings/priority-list";
 import {
 	MODE_HINT,
 	MODE_LABEL,
@@ -560,18 +561,25 @@ export const resolve = (
 	const device = folder
 		? folderDevice(view, choices.device ?? weighed)
 		: (workspace?.device ?? null);
-	const picked = pickAccount(view, device, choices.account, project);
+	// With no login picked, a priority list's first step says what runs. A
+	// step that's used up is its device's to pass over.
+	const step =
+		choices.account === null
+			? listFor(view, project, device).find((one) => view.tables.account.has(one.account))
+			: undefined;
+	const wantedModel = choices.model ?? step?.model ?? null;
+	const picked = pickAccount(view, device, step?.account ?? choices.account, project);
 	// A local login always sends its model, since it has no CLI default.
 	const local =
 		picked && device !== null && isLocalAccount(picked)
-			? resolveLocal(view, device, picked, choices.model)
+			? resolveLocal(view, device, picked, wantedModel)
 			: null;
 	const account = local?.account ?? picked;
 	const models = modelsOf(view, account);
 	const model = local
 		? local.model
-		: models.some((m) => m.id === choices.model)
-			? choices.model
+		: models.some((m) => m.id === wantedModel)
+			? wantedModel
 			: null;
 	const shownModel = local
 		? shownLocalModel(local.account, local.model)

@@ -295,6 +295,7 @@ export const doneText = (
 		case "full_speed":
 		case "compact_at":
 		case "notify":
+		case "routing":
 		case "restore":
 			return null;
 	}
@@ -398,6 +399,9 @@ const TRIED: Record<InboxChange["change"], string> = {
 	},
 	get memory_limit() {
 		return t("change the memory limit for");
+	},
+	get routing() {
+		return t("change the priority list of");
 	},
 	get keep_loaded() {
 		return t("change Keep loaded for");
